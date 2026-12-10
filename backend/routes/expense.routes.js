@@ -1,4 +1,4 @@
-const express = require("express");
+﻿const express = require("express");
 const Router = express.Router({ mergeParams: true });
 const {
   handleGetAllExpenses,
@@ -8,6 +8,7 @@ const {
   handleUpdateExpense,
   handleCreateExpense
 } = require("../controllers/expense.controller");
+const { verifyExpensePermission } = require("../middlewares/expense.middleware");
 
 Router.route("/")
 .get(handleGetAllExpenses)
@@ -15,8 +16,8 @@ Router.route("/")
 
 Router.route("/:id")
 .get(handleGetExpenseById)
-.delete(handleDeleteExpense)
-.patch(handleModifyExpense)
-.put(handleUpdateExpense);
+.delete(verifyExpensePermission, handleDeleteExpense)
+.patch(verifyExpensePermission, handleModifyExpense)
+.put(verifyExpensePermission, handleUpdateExpense);
 
 module.exports = Router;

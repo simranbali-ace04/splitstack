@@ -1,4 +1,4 @@
-"use strict";
+﻿"use strict";
 
 const path = require("node:path");
 const { once } = require("node:events");
@@ -64,6 +64,7 @@ async function resetExpense() {
         { user: ctx.userB._id, share: 50 },
       ],
       splitType: "equal",
+      createdBy: ctx.userA._id,
     }
   );
 }
@@ -159,6 +160,7 @@ async function setup() {
       { user: userB._id, share: 50 },
     ],
     splitType: "equal",
+    createdBy: userA._id,
   });
   const expenseB = await Expense.create({
     description: "Expense in other group",
@@ -167,6 +169,7 @@ async function setup() {
     paidBy: userA._id,
     splitAmong: [{ user: userA._id, share: 100 }],
     splitType: "equal",
+    createdBy: userA._id,
   });
 
   ctx = { userA, userB, outsider, groupA, groupB, expenseA, expenseB };

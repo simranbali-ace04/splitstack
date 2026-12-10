@@ -23,32 +23,13 @@ const parseDescription = (description) => {
 const getGroupMemberIds = (group) =>
   group.members.map((member) => member.user.toString());
 
-const isGroupAdmin = (group, userId) => {
-  const member = group.members.find(
-    (m) => m.user.toString() === userId.toString()
-  );
-  return member?.role === "admin";
-};
-
-const canManageExpense = (expense, group, userId) => {
-  if (isGroupAdmin(group, userId)) return true;
-  if (expense.createdBy && expense.createdBy.toString() === userId.toString()) {
-    return true;
-  }
-  return false;
-};
-
 const validateSplitParticipants = (splitAmong, groupMemberIds) => {
   if (!Array.isArray(splitAmong) || splitAmong.length === 0) {
     return { error: "At least one split participant is required" };
   }
 
   for (const item of splitAmong) {
-    if (
-      !item ||
-      !isValidObjectId(item.user) ||
-      !isValidShare(item.share)
-    ) {
+    if (!item || !isValidObjectId(item.user) || !isValidShare(item.share)) {
       return {
         error: "Each split must have a valid user ID and non-negative share",
       };
@@ -75,7 +56,6 @@ const getExpectedEqualShares = (amount, count) => {
   const totalPaise = toCents(amount);
   const baseShare = Math.floor(totalPaise / count);
   const remainder = totalPaise % count;
-  // returns counts of baseShare/100 and (baseShare+1)/100
   const low = baseShare / 100;
   const high = (baseShare + 1) / 100;
   return { low, high, lowCount: count - remainder, highCount: remainder };
@@ -185,25 +165,9 @@ async function handleGetExpenseById(req, res) {
 
 async function handleDeleteExpense(req, res) {
   try {
-    const { id } = req.params;
-    if (!isValidObjectId(id)) {
-      return res.status(400).json({ message: "Invalid expense ID" });
-    }
-
-    const expense = await Expense.findOne({
-      _id: id,
-      group: req.group._id,
-    });
+    const expense = req.expense;
     if (!expense) {
-      return res.status(404).json({
-        message: "Expense not found",
-      });
-    }
-
-    if (!canManageExpense(expense, req.group, req.user.id)) {
-      return res.status(403).json({
-        message: "You are not authorized to delete this expense",
-      });
+      return res.status(404).json({ message: "Expense not found" });
     }
 
     await Expense.deleteOne({ _id: expense._id });
@@ -219,11 +183,10 @@ async function handleModifyExpense(req, res) {
   try {
     const { id } = req.params;
     const body = req.body;
+    const expense = req.expense;
 
-    if (!isValidObjectId(id)) {
-      return res.status(400).json({
-        message: "Invalid expense ID",
-      });
+    if (!expense) {
+      return res.status(404).json({ message: "Expense not found" });
     }
 
     const allowedFields = [
@@ -244,23 +207,6 @@ async function handleModifyExpense(req, res) {
     if (Object.keys(updates).length === 0) {
       return res.status(400).json({
         message: "No valid fields provided for update",
-      });
-    }
-
-    const expense = await Expense.findOne({
-      _id: id,
-      group: req.group._id,
-    });
-
-    if (!expense) {
-      return res.status(404).json({
-        message: "Expense not found",
-      });
-    }
-
-    if (!canManageExpense(expense, req.group, req.user.id)) {
-      return res.status(403).json({
-        message: "You are not authorized to update this expense",
       });
     }
 
@@ -322,10 +268,8 @@ async function handleModifyExpense(req, res) {
         updates.splitType !== undefined;
 
       if (updates.amount !== undefined && updates.splitAmong === undefined) {
-        // Amount changed but participants stayed the same: recalculate equal shares.
         updates.splitAmong = buildEqualSplitAmong(finalSplitAmong, finalAmount);
       } else if (shouldRecalculate) {
-        // Split participants/type changed or full equal payload provided: validate equality.
         const equalValidation = validateEqualShares(finalSplitAmong, finalAmount);
         if (equalValidation.error) {
           return res.status(400).json({ message: equalValidation.error });
@@ -377,11 +321,10 @@ async function handleUpdateExpense(req, res) {
   try {
     const { id } = req.params;
     const { description, amount, paidBy, splitAmong, splitType } = req.body;
+    const expense = req.expense;
 
-    if (!isValidObjectId(id)) {
-      return res.status(400).json({
-        message: "Invalid expense ID",
-      });
+    if (!expense) {
+      return res.status(404).json({ message: "Expense not found" });
     }
 
     if (
@@ -411,23 +354,6 @@ async function handleUpdateExpense(req, res) {
     if (!["equal", "unequal"].includes(splitType)) {
       return res.status(400).json({
         message: "Split type must be equal or unequal",
-      });
-    }
-
-    const expense = await Expense.findOne({
-      _id: id,
-      group: req.group._id,
-    });
-
-    if (!expense) {
-      return res.status(404).json({
-        message: "Expense not found",
-      });
-    }
-
-    if (!canManageExpense(expense, req.group, req.user.id)) {
-      return res.status(403).json({
-        message: "You are not authorized to update this expense",
       });
     }
 
@@ -571,7 +497,10 @@ async function handleCreateExpense(req, res) {
       expense: newExpense,
     });
   } catch (error) {
-    if (error instanceof mongoose.Error.ValidationError || error instanceof mongoose.Error.CastError) {
+    if (
+      error instanceof mongoose.Error.ValidationError ||
+      error instanceof mongoose.Error.CastError
+    ) {
       return res.status(400).json({ message: error.message });
     }
     return sendServerError(res, "Error creating expense", error);
