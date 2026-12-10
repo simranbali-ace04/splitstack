@@ -1,5 +1,155 @@
-const Expense = require("../models/expense.model");
+﻿const Expense = require("../models/expense.model");
 const mongoose = require("mongoose");
+
+const isValidObjectId = (value) => mongoose.isObjectIdOrHexString(value);
+
+const roundToCents = (value) => Math.round(value * 100);
+
+const toCents = (value) => roundToCents(Number(value));
+
+const isPositiveAmount = (value) =>
+  typeof value === "number" && Number.isFinite(value) && value > 0;
+
+const isValidShare = (value) =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+const parseDescription = (description) => {
+  if (typeof description !== "string" || !description.trim()) {
+    return { error: "Description cannot be empty" };
+  }
+  return { value: description.trim() };
+};
+
+const getGroupMemberIds = (group) =>
+  group.members.map((member) => member.user.toString());
+
+const isGroupAdmin = (group, userId) => {
+  const member = group.members.find(
+    (m) => m.user.toString() === userId.toString()
+  );
+  return member?.role === "admin";
+};
+
+const canManageExpense = (expense, group, userId) => {
+  if (isGroupAdmin(group, userId)) return true;
+  if (expense.createdBy && expense.createdBy.toString() === userId.toString()) {
+    return true;
+  }
+  return false;
+};
+
+const validateSplitParticipants = (splitAmong, groupMemberIds) => {
+  if (!Array.isArray(splitAmong) || splitAmong.length === 0) {
+    return { error: "At least one split participant is required" };
+  }
+
+  for (const item of splitAmong) {
+    if (
+      !item ||
+      !isValidObjectId(item.user) ||
+      !isValidShare(item.share)
+    ) {
+      return {
+        error: "Each split must have a valid user ID and non-negative share",
+      };
+    }
+  }
+
+  const splitUserIds = splitAmong.map((item) => item.user.toString());
+  const uniqueSplitUserIds = new Set(splitUserIds);
+  if (uniqueSplitUserIds.size !== splitUserIds.length) {
+    return { error: "Duplicate split participants are not allowed" };
+  }
+
+  const allParticipantsAreMembers = splitUserIds.every((userId) =>
+    groupMemberIds.includes(userId)
+  );
+  if (!allParticipantsAreMembers) {
+    return { error: "All split participants must belong to this group" };
+  }
+
+  return { value: splitUserIds };
+};
+
+const getExpectedEqualShares = (amount, count) => {
+  const totalPaise = toCents(amount);
+  const baseShare = Math.floor(totalPaise / count);
+  const remainder = totalPaise % count;
+  // returns counts of baseShare/100 and (baseShare+1)/100
+  const low = baseShare / 100;
+  const high = (baseShare + 1) / 100;
+  return { low, high, lowCount: count - remainder, highCount: remainder };
+};
+
+const validateEqualShares = (splitAmong, amount) => {
+  const totalShareCents = splitAmong.reduce(
+    (sum, item) => sum + toCents(item.share),
+    0
+  );
+  if (totalShareCents !== toCents(amount)) {
+    return {
+      error: "Shares must be equal and add up to the expense amount",
+    };
+  }
+
+  const { low, high, lowCount, highCount } = getExpectedEqualShares(
+    amount,
+    splitAmong.length
+  );
+
+  let seenLow = 0;
+  let seenHigh = 0;
+  for (const item of splitAmong) {
+    const shareCents = toCents(item.share);
+    const lowCents = toCents(low);
+    const highCents = toCents(high);
+    if (shareCents === highCents) {
+      seenHigh += 1;
+    } else if (shareCents === lowCents) {
+      seenLow += 1;
+    } else {
+      return {
+        error: "Shares must be equal and add up to the expense amount",
+      };
+    }
+  }
+
+  if (seenLow !== lowCount || seenHigh !== highCount) {
+    return {
+      error: "Shares must be equal and add up to the expense amount",
+    };
+  }
+
+  return { ok: true };
+};
+
+const buildEqualSplitAmong = (splitAmong, amount) => {
+  const totalPaise = toCents(amount);
+  const baseShare = Math.floor(totalPaise / splitAmong.length);
+  const remainder = totalPaise % splitAmong.length;
+  return splitAmong.map((item, index) => ({
+    user: item.user,
+    share: (baseShare + (index < remainder ? 1 : 0)) / 100,
+  }));
+};
+
+const validateUnequalShares = (splitAmong, amount) => {
+  const totalShareCents = splitAmong.reduce(
+    (sum, item) => sum + toCents(item.share),
+    0
+  );
+  if (totalShareCents !== toCents(amount)) {
+    return { error: "Total split shares must equal the expense amount" };
+  }
+  return { ok: true };
+};
+
+const sendServerError = (res, message, error) => {
+  return res.status(500).json({
+    message,
+    error: error.message,
+  });
+};
 
 async function handleGetAllExpenses(req, res) {
   try {
@@ -9,17 +159,19 @@ async function handleGetAllExpenses(req, res) {
     res.setHeader("X-Total-Expenses", expenses.length);
     return res.json(expenses);
   } catch (error) {
-    return res.status(500).json({
-      message: "Error fetching group expenses",
-      error: error.message,
-    });
+    return sendServerError(res, "Error fetching group expenses", error);
   }
 }
 
 async function handleGetExpenseById(req, res) {
   try {
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid expense ID" });
+    }
+
     const expense = await Expense.findOne({
-      _id: req.params.id,
+      _id: id,
       group: req.group._id,
     });
     if (!expense) {
@@ -27,17 +179,19 @@ async function handleGetExpenseById(req, res) {
     }
     return res.status(200).json(expense);
   } catch (error) {
-    return res.status(500).json({
-      message: "Error fetching expense",
-      error: error.message,
-    });
+    return sendServerError(res, "Error fetching expense", error);
   }
 }
 
 async function handleDeleteExpense(req, res) {
   try {
-    const expense = await Expense.findOneAndDelete({
-      _id: req.params.id,
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid expense ID" });
+    }
+
+    const expense = await Expense.findOne({
+      _id: id,
       group: req.group._id,
     });
     if (!expense) {
@@ -45,14 +199,19 @@ async function handleDeleteExpense(req, res) {
         message: "Expense not found",
       });
     }
+
+    if (!canManageExpense(expense, req.group, req.user.id)) {
+      return res.status(403).json({
+        message: "You are not authorized to delete this expense",
+      });
+    }
+
+    await Expense.deleteOne({ _id: expense._id });
     return res.status(200).json({
       message: "Expense deleted successfully",
     });
   } catch (error) {
-    return res.status(500).json({
-      message: "Error deleting expense",
-      error: error.message,
-    });
+    return sendServerError(res, "Error deleting expense", error);
   }
 }
 
@@ -60,6 +219,12 @@ async function handleModifyExpense(req, res) {
   try {
     const { id } = req.params;
     const body = req.body;
+
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Invalid expense ID",
+      });
+    }
 
     const allowedFields = [
       "description",
@@ -70,7 +235,6 @@ async function handleModifyExpense(req, res) {
     ];
 
     const updates = {};
-
     for (const field of allowedFields) {
       if (body[field] !== undefined) {
         updates[field] = body[field];
@@ -80,12 +244,6 @@ async function handleModifyExpense(req, res) {
     if (Object.keys(updates).length === 0) {
       return res.status(400).json({
         message: "No valid fields provided for update",
-      });
-    }
-
-    if (!mongoose.isObjectIdOrHexString(id)) {
-      return res.status(400).json({
-        message: "Invalid expense ID",
       });
     }
 
@@ -100,35 +258,30 @@ async function handleModifyExpense(req, res) {
       });
     }
 
-    const finalAmount =
-      updates.amount !== undefined ? updates.amount : expense.amount;
-
-    const finalSplitType =
-      updates.splitType !== undefined ? updates.splitType : expense.splitType;
-
-    const finalSplitAmong =
-      updates.splitAmong !== undefined
-        ? updates.splitAmong
-        : expense.splitAmong;
-
-    if (updates.description !== undefined) {
-      if (
-        typeof updates.description !== "string" ||
-        !updates.description.trim()
-      ) {
-        return res.status(400).json({
-          message: "Description cannot be empty",
-        });
-      }
-
-      updates.description = updates.description.trim();
+    if (!canManageExpense(expense, req.group, req.user.id)) {
+      return res.status(403).json({
+        message: "You are not authorized to update this expense",
+      });
     }
 
-    if (
-      typeof finalAmount !== "number" ||
-      !Number.isFinite(finalAmount) ||
-      finalAmount <= 0
-    ) {
+    if (updates.description !== undefined) {
+      const parsed = parseDescription(updates.description);
+      if (parsed.error) {
+        return res.status(400).json({ message: parsed.error });
+      }
+      updates.description = parsed.value;
+    }
+
+    const finalAmount =
+      updates.amount !== undefined ? updates.amount : expense.amount;
+    const finalSplitType =
+      updates.splitType !== undefined ? updates.splitType : expense.splitType;
+    const finalSplitAmong =
+      updates.splitAmong !== undefined ? updates.splitAmong : expense.splitAmong;
+    const finalPaidBy =
+      updates.paidBy !== undefined ? updates.paidBy : expense.paidBy;
+
+    if (!isPositiveAmount(finalAmount)) {
       return res.status(400).json({
         message: "Amount must be a valid positive number",
       });
@@ -140,14 +293,9 @@ async function handleModifyExpense(req, res) {
       });
     }
 
-    const groupMemberIds = req.group.members.map((member) =>
-      member.user.toString(),
-    );
+    const groupMemberIds = getGroupMemberIds(req.group);
 
-    const finalPaidBy =
-      updates.paidBy !== undefined ? updates.paidBy : expense.paidBy;
-
-    if (!mongoose.isObjectIdOrHexString(finalPaidBy)) {
+    if (!isValidObjectId(finalPaidBy)) {
       return res.status(400).json({
         message: "Invalid payer ID",
       });
@@ -159,93 +307,44 @@ async function handleModifyExpense(req, res) {
       });
     }
 
-    if (!Array.isArray(finalSplitAmong) || finalSplitAmong.length === 0) {
-      return res.status(400).json({
-        message: "At least one split participant is required",
-      });
-    }
-
-    for (const item of finalSplitAmong) {
-      if (
-        !item ||
-        !mongoose.isObjectIdOrHexString(item.user) ||
-        typeof item.share !== "number" ||
-        !Number.isFinite(item.share) ||
-        item.share < 0
-      ) {
-        return res.status(400).json({
-          message:
-            "Each split must have a valid user ID and non-negative share",
-        });
-      }
-    }
-
-    const splitUserIds = finalSplitAmong.map((item) => item.user.toString());
-
-    const uniqueSplitUserIds = new Set(splitUserIds);
-
-    if (uniqueSplitUserIds.size !== splitUserIds.length) {
-      return res.status(400).json({
-        message: "Duplicate split participants are not allowed",
-      });
-    }
-
-    const allParticipantsAreMembers = splitUserIds.every((userId) =>
-      groupMemberIds.includes(userId),
+    const participantValidation = validateSplitParticipants(
+      finalSplitAmong,
+      groupMemberIds
     );
-
-    if (!allParticipantsAreMembers) {
-      return res.status(400).json({
-        message: "All split participants must belong to this group",
-      });
+    if (participantValidation.error) {
+      return res.status(400).json({ message: participantValidation.error });
     }
 
     if (finalSplitType === "equal") {
-      if (updates.amount !== undefined) {
-        const totalPaise = Math.round(finalAmount * 100);
+      const shouldRecalculate =
+        updates.amount !== undefined ||
+        updates.splitAmong !== undefined ||
+        updates.splitType !== undefined;
 
-        const baseShare = Math.floor(totalPaise / finalSplitAmong.length);
-
-        const remainder = totalPaise % finalSplitAmong.length;
-
-        updates.splitAmong = finalSplitAmong.map((item, index) => ({
-          user: item.user,
-          share: (baseShare + (index < remainder ? 1 : 0)) / 100,
-        }));
-      } else {
-        const totalPaise = Math.round(finalAmount * 100);
-
-        const baseShare = Math.floor(totalPaise / finalSplitAmong.length);
-
-        const remainder = totalPaise % finalSplitAmong.length;
-
-        const expectedShares = finalSplitAmong.map(
-          (item, index) => (baseShare + (index < remainder ? 1 : 0)) / 100,
-        );
-
-        const hasInvalidShares = finalSplitAmong.some(
-          (item, index) => Math.abs(item.share - expectedShares[index]) > 0.001,
-        );
-
-        if (hasInvalidShares) {
-          return res.status(400).json({
-            message:
-              "All shares must be equal and add up to the expense amount",
-          });
+      if (updates.amount !== undefined && updates.splitAmong === undefined) {
+        // Amount changed but participants stayed the same: recalculate equal shares.
+        updates.splitAmong = buildEqualSplitAmong(finalSplitAmong, finalAmount);
+      } else if (shouldRecalculate) {
+        // Split participants/type changed or full equal payload provided: validate equality.
+        const equalValidation = validateEqualShares(finalSplitAmong, finalAmount);
+        if (equalValidation.error) {
+          return res.status(400).json({ message: equalValidation.error });
         }
+        updates.splitAmong = finalSplitAmong.map((item) => ({
+          user: item.user,
+          share: item.share,
+        }));
       }
-    }
-
-    if (finalSplitType === "unequal") {
-      const totalShare = finalSplitAmong.reduce(
-        (sum, item) => sum + item.share,
-        0,
-      );
-
-      if (Math.abs(totalShare - finalAmount) > 0.001) {
-        return res.status(400).json({
-          message: "Total split shares must equal the expense amount",
-        });
+    } else {
+      const unequalValidation = validateUnequalShares(finalSplitAmong, finalAmount);
+      if (unequalValidation.error) {
+        return res.status(400).json({ message: unequalValidation.error });
+      }
+      if (updates.splitAmong !== undefined) {
+        updates.splitAmong = finalSplitAmong.map((item) => ({
+          user: item.user,
+          share: item.share,
+        }));
       }
     }
 
@@ -253,8 +352,15 @@ async function handleModifyExpense(req, res) {
       updates.paidBy = finalPaidBy;
     }
 
-    Object.assign(expense, updates);
+    if (updates.amount !== undefined) {
+      updates.amount = finalAmount;
+    }
 
+    if (updates.splitType !== undefined) {
+      updates.splitType = finalSplitType;
+    }
+
+    Object.assign(expense, updates);
     await expense.save();
 
     return res.status(200).json({
@@ -263,118 +369,200 @@ async function handleModifyExpense(req, res) {
     });
   } catch (error) {
     console.error("Error modifying expense:", error);
-
-    return res.status(500).json({
-      message: "Error updating expense",
-      error: error.message,
-    });
+    return sendServerError(res, "Error updating expense", error);
   }
 }
 
 async function handleUpdateExpense(req, res) {
-  const body = req.body;
-  if (
-    body.description === undefined ||
-    body.amount === undefined ||
-    body.paidBy === undefined
-  ) {
-    return res.status(400).json({
-      message: "PUT requires description, amount and paidBy",
-    });
-  }
-  const expense = await Expense.findByIdAndUpdate(
-    req.params.id,
-    {
-      description: body.description,
-      amount: body.amount,
-      paidBy: body.paidBy,
-    },
-    {
-      new: true,
-      runValidators: true,
-    },
-  );
+  try {
+    const { id } = req.params;
+    const { description, amount, paidBy, splitAmong, splitType } = req.body;
 
-  if (!expense) return res.status(404).json({ message: "Expense not found" });
-  return res.status(200).json(expense);
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Invalid expense ID",
+      });
+    }
+
+    if (
+      description === undefined ||
+      amount === undefined ||
+      paidBy === undefined ||
+      splitAmong === undefined ||
+      splitType === undefined
+    ) {
+      return res.status(400).json({
+        message:
+          "PUT requires description, amount, paidBy, splitAmong and splitType",
+      });
+    }
+
+    const parsedDescription = parseDescription(description);
+    if (parsedDescription.error) {
+      return res.status(400).json({ message: parsedDescription.error });
+    }
+
+    if (!isPositiveAmount(amount)) {
+      return res.status(400).json({
+        message: "Amount must be a valid positive number",
+      });
+    }
+
+    if (!["equal", "unequal"].includes(splitType)) {
+      return res.status(400).json({
+        message: "Split type must be equal or unequal",
+      });
+    }
+
+    const expense = await Expense.findOne({
+      _id: id,
+      group: req.group._id,
+    });
+
+    if (!expense) {
+      return res.status(404).json({
+        message: "Expense not found",
+      });
+    }
+
+    if (!canManageExpense(expense, req.group, req.user.id)) {
+      return res.status(403).json({
+        message: "You are not authorized to update this expense",
+      });
+    }
+
+    const groupMemberIds = getGroupMemberIds(req.group);
+
+    if (!isValidObjectId(paidBy)) {
+      return res.status(400).json({
+        message: "Invalid payer ID",
+      });
+    }
+
+    if (!groupMemberIds.includes(paidBy.toString())) {
+      return res.status(400).json({
+        message: "Payer must be a member of this group",
+      });
+    }
+
+    const participantValidation = validateSplitParticipants(
+      splitAmong,
+      groupMemberIds
+    );
+    if (participantValidation.error) {
+      return res.status(400).json({ message: participantValidation.error });
+    }
+
+    if (splitType === "equal") {
+      const equalValidation = validateEqualShares(splitAmong, amount);
+      if (equalValidation.error) {
+        return res.status(400).json({ message: equalValidation.error });
+      }
+    } else {
+      const unequalValidation = validateUnequalShares(splitAmong, amount);
+      if (unequalValidation.error) {
+        return res.status(400).json({ message: unequalValidation.error });
+      }
+    }
+
+    expense.description = parsedDescription.value;
+    expense.amount = amount;
+    expense.paidBy = paidBy;
+    expense.splitAmong = splitAmong.map((item) => ({
+      user: item.user,
+      share: item.share,
+    }));
+    expense.splitType = splitType;
+
+    await expense.save();
+
+    return res.status(200).json({
+      message: "Expense replaced successfully",
+      expense,
+    });
+  } catch (error) {
+    console.error("Error replacing expense:", error);
+    return sendServerError(res, "Error replacing expense", error);
+  }
 }
 
 async function handleCreateExpense(req, res) {
   try {
     const group = req.group;
     const { description, amount, paidBy, splitAmong, splitType } = req.body;
-    if (!description || !amount || !paidBy || !splitAmong?.length) {
+
+    if (
+      description === undefined ||
+      amount === undefined ||
+      paidBy === undefined ||
+      splitAmong === undefined
+    ) {
       return res.status(400).json({
         message: "Please provide all required expense details",
       });
     }
-    if (typeof amount !== "number" || amount <= 0) {
+
+    const parsedDescription = parseDescription(description);
+    if (parsedDescription.error) {
+      return res.status(400).json({ message: parsedDescription.error });
+    }
+
+    if (!isPositiveAmount(amount)) {
       return res.status(400).json({
-        message: "Amount must be a positive number",
+        message: "Amount must be a valid positive number",
       });
     }
-    if (!mongoose.isObjectIdOrHexString(paidBy)) {
+
+    const finalSplitType = splitType === undefined ? "equal" : splitType;
+    if (!["equal", "unequal"].includes(finalSplitType)) {
+      return res.status(400).json({
+        message: "Split type must be equal or unequal",
+      });
+    }
+
+    if (!isValidObjectId(paidBy)) {
       return res.status(400).json({ message: "Invalid payer ID" });
     }
-    const groupMemberIds = group.members.map((member) =>
-      member.user.toString(),
-    );
+
+    const groupMemberIds = getGroupMemberIds(group);
     if (!groupMemberIds.includes(paidBy.toString())) {
       return res.status(400).json({
-        message: "Payer is not a member of this group",
-      });
-    }
-    const splitUserIds = splitAmong.map((item) => item.user);
-
-    if (splitUserIds.some((id) => !mongoose.isObjectIdOrHexString(id))) {
-      return res.status(400).json({
-        message: "Invalid split participant ID",
-      });
-    }
-    if (new Set(splitUserIds.map(String)).size !== splitUserIds.length) {
-      return res.status(400).json({
-        message: "Duplicate split participants are not allowed",
+        message: "Payer must be a member of this group",
       });
     }
 
-    const invalidParticipants = splitUserIds.some(
-      (id) => !groupMemberIds.includes(id.toString()),
+    const participantValidation = validateSplitParticipants(
+      splitAmong,
+      groupMemberIds
     );
-
-    if (invalidParticipants) {
-      return res.status(400).json({
-        message: "All split participants must belong to this group",
-      });
-    }
-    const totalShare = splitAmong.reduce((sum, item) => sum + item.share, 0);
-    if (
-      splitAmong.some(
-        (item) => typeof item.share !== "number" || item.share < 0,
-      )
-    ) {
-      return res.status(400).json({
-        message: "Split shares cannot be negative or invalid",
-      });
+    if (participantValidation.error) {
+      return res.status(400).json({ message: participantValidation.error });
     }
 
-    if (Math.abs(totalShare - amount) > 0.001) {
-      return res.status(400).json({
-        message: "Split shares must add up to the expense amount",
-      });
+    let normalizedSplitAmong = splitAmong.map((item) => ({
+      user: item.user,
+      share: item.share,
+    }));
+
+    if (finalSplitType === "equal") {
+      const equalValidation = validateEqualShares(splitAmong, amount);
+      if (equalValidation.error) {
+        return res.status(400).json({ message: equalValidation.error });
+      }
+    } else {
+      const unequalValidation = validateUnequalShares(splitAmong, amount);
+      if (unequalValidation.error) {
+        return res.status(400).json({ message: unequalValidation.error });
+      }
     }
 
-    if (hasUnequalShares) {
-      return res.status(400).json({
-        message: "All shares must be equal",
-      });
-    }
     const newExpense = await Expense.create({
-      description,
+      description: parsedDescription.value,
       amount,
       group: group._id,
       paidBy,
-      splitAmong,
-      splitType: splitType || "equal",
+      splitAmong: normalizedSplitAmong,
+      splitType: finalSplitType,
       createdBy: req.user.id,
     });
 
@@ -383,7 +571,10 @@ async function handleCreateExpense(req, res) {
       expense: newExpense,
     });
   } catch (error) {
-    return res.status(400).json({ message: error.message });
+    if (error instanceof mongoose.Error.ValidationError || error instanceof mongoose.Error.CastError) {
+      return res.status(400).json({ message: error.message });
+    }
+    return sendServerError(res, "Error creating expense", error);
   }
 }
 

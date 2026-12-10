@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+﻿const mongoose = require("mongoose");
 
 const expenseSchema = new mongoose.Schema(
   {
@@ -41,8 +41,12 @@ const expenseSchema = new mongoose.Schema(
       enum: ["equal", "unequal"],
       default: "equal",
     },
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    },
   },
-  { timestamps: true },
+  { timestamps: true }
 );
 
 const Expense = mongoose.model("Expense", expenseSchema);
