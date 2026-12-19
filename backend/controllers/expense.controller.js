@@ -7,11 +7,18 @@ const roundToCents = (value) => Math.round(value * 100);
 
 const toCents = (value) => roundToCents(Number(value));
 
+const isTwoDecimalMoney = (value) => {
+  if (typeof value !== "number" || !Number.isFinite(value)) return false;
+  return Math.abs(value * 100 - Math.round(value * 100)) < 1e-8;
+};
+
+const normalizeMoney = (value) => toCents(value) / 100;
+
 const isPositiveAmount = (value) =>
-  typeof value === "number" && Number.isFinite(value) && value > 0;
+  isTwoDecimalMoney(value) && value > 0;
 
 const isValidShare = (value) =>
-  typeof value === "number" && Number.isFinite(value) && value >= 0;
+  isTwoDecimalMoney(value) && value >= 0;
 
 const parseDescription = (description) => {
   if (typeof description !== "string" || !description.trim()) {
@@ -267,17 +274,9 @@ async function handleModifyExpense(req, res) {
         updates.splitAmong !== undefined ||
         updates.splitType !== undefined;
 
-      if (updates.amount !== undefined && updates.splitAmong === undefined) {
+      if (shouldRecalculate) {
+        // Recalculate on backend when switching to equal, changing participants, or changing amount
         updates.splitAmong = buildEqualSplitAmong(finalSplitAmong, finalAmount);
-      } else if (shouldRecalculate) {
-        const equalValidation = validateEqualShares(finalSplitAmong, finalAmount);
-        if (equalValidation.error) {
-          return res.status(400).json({ message: equalValidation.error });
-        }
-        updates.splitAmong = finalSplitAmong.map((item) => ({
-          user: item.user,
-          share: item.share,
-        }));
       }
     } else {
       const unequalValidation = validateUnequalShares(finalSplitAmong, finalAmount);
@@ -285,9 +284,10 @@ async function handleModifyExpense(req, res) {
         return res.status(400).json({ message: unequalValidation.error });
       }
       if (updates.splitAmong !== undefined) {
+        // Preserve manual unequal splits; normalize to 2-decimal monetary values
         updates.splitAmong = finalSplitAmong.map((item) => ({
           user: item.user,
-          share: item.share,
+          share: normalizeMoney(item.share),
         }));
       }
     }
@@ -297,7 +297,7 @@ async function handleModifyExpense(req, res) {
     }
 
     if (updates.amount !== undefined) {
-      updates.amount = finalAmount;
+      updates.amount = normalizeMoney(finalAmount);
     }
 
     if (updates.splitType !== undefined) {
@@ -379,25 +379,31 @@ async function handleUpdateExpense(req, res) {
       return res.status(400).json({ message: participantValidation.error });
     }
 
+    let normalizedSplitAmong;
     if (splitType === "equal") {
       const equalValidation = validateEqualShares(splitAmong, amount);
       if (equalValidation.error) {
         return res.status(400).json({ message: equalValidation.error });
       }
+      normalizedSplitAmong = splitAmong.map((item) => ({
+        user: item.user,
+        share: normalizeMoney(item.share),
+      }));
     } else {
       const unequalValidation = validateUnequalShares(splitAmong, amount);
       if (unequalValidation.error) {
         return res.status(400).json({ message: unequalValidation.error });
       }
+      normalizedSplitAmong = splitAmong.map((item) => ({
+        user: item.user,
+        share: normalizeMoney(item.share),
+      }));
     }
 
     expense.description = parsedDescription.value;
-    expense.amount = amount;
+    expense.amount = normalizeMoney(amount);
     expense.paidBy = paidBy;
-    expense.splitAmong = splitAmong.map((item) => ({
-      user: item.user,
-      share: item.share,
-    }));
+    expense.splitAmong = normalizedSplitAmong;
     expense.splitType = splitType;
 
     await expense.save();
@@ -465,26 +471,25 @@ async function handleCreateExpense(req, res) {
       return res.status(400).json({ message: participantValidation.error });
     }
 
-    let normalizedSplitAmong = splitAmong.map((item) => ({
-      user: item.user,
-      share: item.share,
-    }));
+    let normalizedSplitAmong;
 
     if (finalSplitType === "equal") {
-      const equalValidation = validateEqualShares(splitAmong, amount);
-      if (equalValidation.error) {
-        return res.status(400).json({ message: equalValidation.error });
-      }
+      // Generate equal shares on backend (do not rely on frontend-calculated shares)
+      normalizedSplitAmong = buildEqualSplitAmong(splitAmong, amount);
     } else {
       const unequalValidation = validateUnequalShares(splitAmong, amount);
       if (unequalValidation.error) {
         return res.status(400).json({ message: unequalValidation.error });
       }
+      normalizedSplitAmong = splitAmong.map((item) => ({
+        user: item.user,
+        share: normalizeMoney(item.share),
+      }));
     }
 
     const newExpense = await Expense.create({
       description: parsedDescription.value,
-      amount,
+      amount: normalizeMoney(amount),
       group: group._id,
       paidBy,
       splitAmong: normalizedSplitAmong,

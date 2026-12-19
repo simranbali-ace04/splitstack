@@ -180,11 +180,17 @@ async function main() {
     { user: ctx.admin._id.toString(), share: 45 },
     { user: ctx.outsider._id.toString(), share: 45 },
   ] }) }));
-  await run("POST equal shares wrong values (sum ok but not equal)", 400, () => req("POST", g(), { body: validCreate({ amount: 90, splitAmong: [
-    { user: ctx.admin._id.toString(), share: 10 },
-    { user: ctx.member._id.toString(), share: 30 },
-    { user: ctx.member2._id.toString(), share: 50 },
-  ], splitType: "equal" }) }));
+  await run("POST equal split generates shares on backend (frontend shares ignored)", 201, async () => {
+    const r = await req("POST", g(), { body: validCreate({ amount: 90, splitAmong: [
+      { user: ctx.admin._id.toString(), share: 10 },
+      { user: ctx.member._id.toString(), share: 30 },
+      { user: ctx.member2._id.toString(), share: 50 },
+    ], splitType: "equal" }) });
+    if (r.status !== 201) return r;
+    const shares = r.body.expense.splitAmong.map(s => s.share).sort((a,b)=>a-b);
+    const ok = JSON.stringify(shares) === JSON.stringify([30,30,30]);
+    return { ...r, status: ok ? 201 : 500, body: { message: ok ? r.body.message : "shares=" + shares } };
+  });
   await run("POST unequal shares sum mismatch", 400, () => req("POST", g(), { body: validCreate({ splitType:"unequal", splitAmong: [
     { user: ctx.admin._id.toString(), share: 10 },
     { user: ctx.member._id.toString(), share: 10 },
@@ -194,6 +200,23 @@ async function main() {
     { user: ctx.admin._id.toString(), share: Infinity },
     { user: ctx.member._id.toString(), share: 0 },
     { user: ctx.member2._id.toString(), share: 0 },
+  ] }) }));
+  await run("POST create equal rounding (100/3) generates backend shares", 201, async () => {
+    const r = await req("POST", g(), { body: validCreate({ amount: 100, splitAmong: [
+      { user: ctx.admin._id.toString(), share: 0 },
+      { user: ctx.member._id.toString(), share: 0 },
+      { user: ctx.member2._id.toString(), share: 0 },
+    ], splitType: "equal" }) });
+    if (r.status !== 201) return r;
+    const shares = r.body.expense.splitAmong.map(s => s.share).sort((a,b)=>a-b);
+    const ok = JSON.stringify(shares) === JSON.stringify([33.33,33.33,33.34]) && r.body.expense.amount === 100;
+    return { ...r, status: ok ? 201 : 500, body: { message: ok ? r.body.message : "shares=" + shares } };
+  });
+  await run("POST rejects amount with >2 decimals", 400, () => req("POST", g(), { body: validCreate({ amount: 10.999 }) }));
+  await run("POST rejects unequal share with >2 decimals", 400, () => req("POST", g(), { body: validCreate({ amount: 10, splitType:"unequal", splitAmong: [
+    { user: ctx.admin._id.toString(), share: 3.334 },
+    { user: ctx.member._id.toString(), share: 3.333 },
+    { user: ctx.member2._id.toString(), share: 3.333 },
   ] }) }));
 
   // GET ALL
@@ -241,11 +264,57 @@ async function main() {
     { user: ctx.member._id.toString(), share: 1 },
     { user: ctx.member2._id.toString(), share: 1 },
   ] } }), { reset: true });
-  await run("PATCH switch to unequal valid", 200, () => req("PATCH", ge(ctx.baseExpense._id.toString()), { body: { splitType: "unequal", splitAmong: [
-    { user: ctx.admin._id.toString(), share: 50 },
-    { user: ctx.member._id.toString(), share: 30 },
-    { user: ctx.member2._id.toString(), share: 10 },
-  ] } }), { reset: true });
+  await run("PATCH switch to unequal valid (manual shares preserved)", 200, async () => {
+    const r = await req("PATCH", ge(ctx.baseExpense._id.toString()), { body: { splitType: "unequal", splitAmong: [
+      { user: ctx.admin._id.toString(), share: 50 },
+      { user: ctx.member._id.toString(), share: 30 },
+      { user: ctx.member2._id.toString(), share: 10 },
+    ] } });
+    if (r.status !== 200) return r;
+    const shares = r.body.expense.splitAmong.map(s => s.share).sort((a,b)=>a-b);
+    return { ...r, status: JSON.stringify(shares) === JSON.stringify([10,30,50]) ? 200 : 500, body: { message: "shares=" + shares } };
+  }, { reset: true });
+  await run("PATCH switch to equal recalculates shares (split type change)", 200, async () => {
+    await req("PATCH", ge(ctx.baseExpense._id.toString()), { body: { splitType: "unequal", splitAmong: [
+      { user: ctx.admin._id.toString(), share: 50 },
+      { user: ctx.member._id.toString(), share: 30 },
+      { user: ctx.member2._id.toString(), share: 10 },
+    ] } });
+    const r = await req("PATCH", ge(ctx.baseExpense._id.toString()), { body: { splitType: "equal" } });
+    if (r.status !== 200) return r;
+    const shares = r.body.expense.splitAmong.map(s => s.share).sort((a,b)=>a-b);
+    const ok = JSON.stringify(shares) === JSON.stringify([30,30,30]) && r.body.expense.splitType === "equal";
+    return { ...r, status: ok ? 200 : 500, body: { message: "shares=" + shares } };
+  }, { reset: true });
+  await run("PATCH changing participants recalculates equal shares", 200, async () => {
+    const r = await req("PATCH", ge(ctx.baseExpense._id.toString()), { body: { splitAmong: [
+      { user: ctx.admin._id.toString(), share: 1 },
+      { user: ctx.member._id.toString(), share: 1 },
+    ] } });
+    if (r.status !== 200) return r;
+    const shares = r.body.expense.splitAmong.map(s => s.share).sort((a,b)=>a-b);
+    const ok = JSON.stringify(shares) === JSON.stringify([45,45]) && r.body.expense.splitAmong.length === 2;
+    return { ...r, status: ok ? 200 : 500, body: { message: "shares=" + JSON.stringify(shares) } };
+  }, { reset: true });
+  await run("PATCH unequal manual split preserved/normalized (paise total ok)", 200, async () => {
+    const r = await req("PATCH", ge(ctx.baseExpense._id.toString()), { body: { splitType: "unequal", splitAmong: [
+      { user: ctx.admin._id.toString(), share: 10.10 },
+      { user: ctx.member._id.toString(), share: 20.20 },
+      { user: ctx.member2._id.toString(), share: 59.70 },
+    ] } });
+    if (r.status !== 200) return r;
+    const shares = r.body.expense.splitAmong.map(s => s.share).sort((a,b)=>a-b);
+    const ok = JSON.stringify(shares) === JSON.stringify([10.1,20.2,59.7]);
+    return { ...r, status: ok ? 200 : 500, body: { message: "shares=" + JSON.stringify(shares) } };
+  }, { reset: true });
+  await run("PATCH rejects >2 decimal amount", 400, () => req("PATCH", ge(ctx.baseExpense._id.toString()), { body: { amount: 12.345 } }), { reset: true });
+  await run("PATCH partial update keeps other fields", 200, async () => {
+    const r = await req("PATCH", ge(ctx.baseExpense._id.toString()), { body: { description: "Only desc" } });
+    if (r.status !== 200) return r;
+    const e = r.body.expense;
+    const ok = e.description === "Only desc" && e.amount === 90 && e.splitType === "equal" && e.splitAmong.length === 3;
+    return { ...r, status: ok ? 200 : 500, body: { message: ok ? "ok" : JSON.stringify({d:e.description,a:e.amount,t:e.splitType,n:e.splitAmong.length}) } };
+  }, { reset: true });
   await run("PATCH by non-creator non-admin forbidden", 403, () => req("PATCH", ge(ctx.baseExpense._id.toString()), { user: ctx.member2, body: { description: "Hack" } }), { reset: true });
   await run("PATCH by admin allowed", 200, () => req("PATCH", ge(ctx.baseExpense._id.toString()), { user: ctx.admin, body: { description: "Admin edit" } }), { reset: true });
   await run("PATCH invalid payer", 400, () => req("PATCH", ge(ctx.baseExpense._id.toString()), { body: { paidBy: "bad" } }), { reset: true });
@@ -258,11 +327,17 @@ async function main() {
     { user: ctx.admin._id.toString(), share: 45 },
     { user: ctx.outsider._id.toString(), share: 45 },
   ] } }), { reset: true });
-  await run("PATCH equal shares invalid values", 400, () => req("PATCH", ge(ctx.baseExpense._id.toString()), { body: { splitAmong: [
-    { user: ctx.admin._id.toString(), share: 10 },
-    { user: ctx.member._id.toString(), share: 30 },
-    { user: ctx.member2._id.toString(), share: 50 },
-  ] } }), { reset: true });
+  await run("PATCH equal splitAmong wrong shares recalculated by backend", 200, async () => {
+    const r = await req("PATCH", ge(ctx.baseExpense._id.toString()), { body: { splitAmong: [
+      { user: ctx.admin._id.toString(), share: 10 },
+      { user: ctx.member._id.toString(), share: 30 },
+      { user: ctx.member2._id.toString(), share: 50 },
+    ] } });
+    if (r.status !== 200) return r;
+    const shares = r.body.expense.splitAmong.map(s => s.share).sort((a,b)=>a-b);
+    const ok = JSON.stringify(shares) === JSON.stringify([30,30,30]);
+    return { ...r, status: ok ? 200 : 500, body: { message: "shares=" + shares } };
+  }, { reset: true });
 
   // PUT auth
   await run("PUT by non-creator non-admin forbidden", 403, () => req("PUT", ge(ctx.baseExpense._id.toString()), { user: ctx.member2, body: validCreate() }), { reset: true });
