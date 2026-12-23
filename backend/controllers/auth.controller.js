@@ -1,6 +1,11 @@
 const User = require("../models/user.model");
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
+const {
+  AUTH_JWT_EXPIRES_IN,
+  setAuthCookie,
+  clearAuthCookie,
+} = require("../config/cookie");
 
 async function handleRegister(req, res) {
   try {
@@ -62,16 +67,10 @@ async function handleLogin(req, res) {
         email: user.email,
       },
       process.env.JWT_SECRET,
-      { algorithm: "HS256", expiresIn: "1h" },
+      { algorithm: "HS256", expiresIn: AUTH_JWT_EXPIRES_IN },
     );
     // Set the token in an HTTP-only cookie
-    res.cookie("token", token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 60 * 60 * 1000, // 1 hour in milliseconds
-      path: "/",
-    });
+    setAuthCookie(res, token);
     return res.status(200).json({ message: "Login successful" });
   } catch (error) {
     return res.status(500).json({ message: "Internal server error" });
@@ -79,12 +78,7 @@ async function handleLogin(req, res) {
 }
 
 async function handleLogout(req, res) {
-  res.clearCookie("token", {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-  });
+  clearAuthCookie(res);
   return res.status(200).json({ message: "Logout successful" });
 }
 
