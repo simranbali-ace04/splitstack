@@ -7,6 +7,13 @@
     "_exporter_id": "57503883",
     "_collection_link": "https://go.postman.co/collection/57503883-c58365cf-08d9-40b2-afd8-b772e5675a72?source=collection_link"
   },
+  "variable": [
+    {
+      "key": "groupId",
+      "value": "YOUR_GROUP_ID",
+      "description": "Group ID used by the group-scoped expense requests"
+    }
+  ],
   "item": [
     {
       "name": "Get all expenses",
@@ -18,11 +25,11 @@
           "urlencoded": []
         },
         "url": {
-          "raw": "http://localhost:8000/api/expenses",
+          "raw": "http://localhost:8000/api/groups/{{groupId}}/expenses",
           "protocol": "http",
           "host": ["localhost"],
           "port": "8000",
-          "path": ["api", "expenses"]
+          "path": ["api", "groups", "{{groupId}}", "expenses"]
         }
       },
       "response": []
@@ -33,11 +40,11 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "http://localhost:8000/api/expenses/6a98473e6d5d1ad68890df4b",
+          "raw": "http://localhost:8000/api/groups/{{groupId}}/expenses/6a98473e6d5d1ad68890df4b",
           "protocol": "http",
           "host": ["localhost"],
           "port": "8000",
-          "path": ["api", "expenses", "6a98473e6d5d1ad68890df4b"]
+          "path": ["api", "groups", "{{groupId}}", "expenses", "6a98473e6d5d1ad68890df4b"]
         }
       },
       "response": []
@@ -65,11 +72,11 @@
           ]
         },
         "url": {
-          "raw": "http://localhost:8000/api/expenses",
+          "raw": "http://localhost:8000/api/groups/{{groupId}}/expenses",
           "protocol": "http",
           "host": ["localhost"],
           "port": "8000",
-          "path": ["api", "expenses"]
+          "path": ["api", "groups", "{{groupId}}", "expenses"]
         }
       },
       "response": []
@@ -97,11 +104,11 @@
           ]
         },
         "url": {
-          "raw": "http://localhost:8000/api/expenses/6a9b05dd5687e2052605428d",
+          "raw": "http://localhost:8000/api/groups/{{groupId}}/expenses/6a9b05dd5687e2052605428d",
           "protocol": "http",
           "host": ["localhost"],
           "port": "8000",
-          "path": ["api", "expenses", "6a9b05dd5687e2052605428d"]
+          "path": ["api", "groups", "{{groupId}}", "expenses", "6a9b05dd5687e2052605428d"]
         }
       },
       "response": []
@@ -121,11 +128,11 @@
           ]
         },
         "url": {
-          "raw": "http://localhost:8000/api/expenses/6a984fb46d5d1ad68890df4c",
+          "raw": "http://localhost:8000/api/groups/{{groupId}}/expenses/6a984fb46d5d1ad68890df4c",
           "protocol": "http",
           "host": ["localhost"],
           "port": "8000",
-          "path": ["api", "expenses", "6a984fb46d5d1ad68890df4c"]
+          "path": ["api", "groups", "{{groupId}}", "expenses", "6a984fb46d5d1ad68890df4c"]
         }
       },
       "response": []
@@ -136,11 +143,11 @@
         "method": "DELETE",
         "header": [],
         "url": {
-          "raw": "http://localhost:8000/api/expenses/6a98473e6d5d1ad68890df4b",
+          "raw": "http://localhost:8000/api/groups/{{groupId}}/expenses/6a98473e6d5d1ad68890df4b",
           "protocol": "http",
           "host": ["localhost"],
           "port": "8000",
-          "path": ["api", "expenses", "6a98473e6d5d1ad68890df4b"]
+          "path": ["api", "groups", "{{groupId}}", "expenses", "6a98473e6d5d1ad68890df4b"]
         }
       },
       "response": []
