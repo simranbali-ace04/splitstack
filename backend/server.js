@@ -1,13 +1,22 @@
 require("dotenv").config({ path: require("path").join(__dirname, ".env") });
 const express = require("express");
+const helmet = require("helmet");
 const app = express();
 const PORT = process.env.PORT || 8000;
+const isProduction = process.env.NODE_ENV === "production";
 const cookieParser = require("cookie-parser");
 const connectDB = require("./config/db");
 const authRoutes = require("./routes/auth.routes");
 const groupRoutes = require("./routes/group.routes");
 const {logResReq} = require("./middlewares/expense.middleware");
 const { verifyToken } = require("./middlewares/auth.middleware");
+
+app.disable("x-powered-by");
+app.use(
+  helmet({
+    strictTransportSecurity: isProduction,
+  })
+);
 
 app.use(logResReq("log.txt"));
 
