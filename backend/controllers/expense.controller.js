@@ -132,10 +132,8 @@ const validateUnequalShares = (splitAmong, amount) => {
 };
 
 const sendServerError = (res, message, error) => {
-  return res.status(500).json({
-    message,
-    error: error.message,
-  });
+  console.error(message, error);
+  return res.status(500).json({ message });
 };
 
 async function handleGetAllExpenses(req, res) {
@@ -312,7 +310,6 @@ async function handleModifyExpense(req, res) {
       expense,
     });
   } catch (error) {
-    console.error("Error modifying expense:", error);
     return sendServerError(res, "Error updating expense", error);
   }
 }
@@ -413,7 +410,6 @@ async function handleUpdateExpense(req, res) {
       expense,
     });
   } catch (error) {
-    console.error("Error replacing expense:", error);
     return sendServerError(res, "Error replacing expense", error);
   }
 }
@@ -506,7 +502,7 @@ async function handleCreateExpense(req, res) {
       error instanceof mongoose.Error.ValidationError ||
       error instanceof mongoose.Error.CastError
     ) {
-      return res.status(400).json({ message: error.message });
+      return res.status(400).json({ message: "Invalid expense data" });
     }
     return sendServerError(res, "Error creating expense", error);
   }

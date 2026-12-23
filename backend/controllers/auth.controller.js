@@ -4,9 +4,21 @@ const jwt = require("jsonwebtoken");
 
 async function handleRegister(req, res) {
   try {
-    const { name, email, password } = req.body;
-    if (!name || !email || !password) {
+    const { name, email, password } = req.body || {};
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      typeof email !== "string" ||
+      !email.trim() ||
+      typeof password !== "string" ||
+      !password
+    ) {
       return res.status(400).json({ message: "All fields are required" });
+    }
+    if (password.length < 6) {
+      return res
+        .status(400)
+        .json({ message: "Password must be at least 6 characters" });
     }
     const existingUser = await User.findOne({ email });
     if (existingUser) {
@@ -25,8 +37,13 @@ async function handleRegister(req, res) {
 
 async function handleLogin(req, res) {
   try {
-    const { email, password } = req.body;
-    if (!email || !password) {
+    const { email, password } = req.body || {};
+    if (
+      typeof email !== "string" ||
+      !email.trim() ||
+      typeof password !== "string" ||
+      !password
+    ) {
       return res
         .status(400)
         .json({ message: "Email and password are required" });
@@ -45,7 +62,7 @@ async function handleLogin(req, res) {
         email: user.email,
       },
       process.env.JWT_SECRET,
-      { expiresIn: "1h" },
+      { algorithm: "HS256", expiresIn: "1h" },
     );
     // Set the token in an HTTP-only cookie
     res.cookie("token", token, {
@@ -55,7 +72,7 @@ async function handleLogin(req, res) {
       maxAge: 60 * 60 * 1000, // 1 hour in milliseconds
       path: "/",
     });
-    return res.status(200).json({ message: "Login successful", token});
+    return res.status(200).json({ message: "Login successful" });
   } catch (error) {
     return res.status(500).json({ message: "Internal server error" });
   }

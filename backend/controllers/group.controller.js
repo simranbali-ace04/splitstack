@@ -161,9 +161,8 @@ async function handleCreateGroup(req, res) {
       .status(201)
       .json({ message: "Group created successfully", group });
   } catch (err) {
-    return res
-      .status(500)
-      .json({ message: "Error creating group", error: err.message });
+    console.error("Error creating group", err);
+    return res.status(500).json({ message: "Error creating group" });
   }
 }
 
@@ -175,9 +174,8 @@ async function handleGetGroups(req, res) {
     );
     return res.status(200).json(groups);
   } catch (err) {
-    return res
-      .status(500)
-      .json({ message: "Error fetching groups", error: err.message });
+    console.error("Error fetching groups", err);
+    return res.status(500).json({ message: "Error fetching groups" });
   }
 }
 
@@ -186,9 +184,8 @@ async function handleGetGroupById(req, res) {
     const group = await req.group.populate("members.user", "name email");
     return res.status(200).json(group);
   } catch (err) {
-    return res
-      .status(500)
-      .json({ message: "Error fetching group", error: err.message });
+    console.error("Error fetching group", err);
+    return res.status(500).json({ message: "Error fetching group" });
   }
 }
 
@@ -238,9 +235,8 @@ async function handleAddGroupMembers(req, res) {
       .status(200)
       .json({ message: "Members added successfully", group });
   } catch (err) {
-    return res
-      .status(500)
-      .json({ message: "Error adding members", error: err.message });
+    console.error("Error adding members", err);
+    return res.status(500).json({ message: "Error adding members" });
   }
 }
 
@@ -269,9 +265,9 @@ async function handleGetGroupBalances(req, res) {
       },
     });
   } catch (err) {
+    console.error("Error calculating group balances", err);
     return res.status(500).json({
       message: "Error calculating group balances",
-      error: err.message,
     });
   }
 }
@@ -340,9 +336,9 @@ async function handleGetGroupSettlements(req, res) {
       },
     });
   } catch (err) {
+    console.error("Error calculating group settlements", err);
     return res.status(500).json({
       message: "Error calculating group settlements",
-      error: err.message,
     });
   }
 }

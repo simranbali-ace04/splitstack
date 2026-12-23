@@ -1,0 +1,14 @@
+﻿# Dependencies
+node_modules/
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Logs and generated build/test output
+*.log
+log.txt
+coverage/
+dist/
+build/
