@@ -82,8 +82,27 @@ async function handleLogout(req, res) {
   return res.status(200).json({ message: "Logout successful" });
 }
 
+async function handleGetMe(req, res) {
+  try {
+    const user = await User.findById(req.user.id).select("_id name email");
+    if (!user) {
+      return res.status(401).json({ message: "User not found" });
+    }
+    return res.status(200).json({
+      user: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+      },
+    });
+  } catch (error) {
+    return res.status(500).json({ message: "Internal server error" });
+  }
+}
+
 module.exports = {
   handleRegister,
   handleLogin,
   handleLogout,
+  handleGetMe,
 };
