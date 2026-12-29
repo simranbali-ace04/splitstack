@@ -1,8 +1,7 @@
 ﻿"use strict";
 
-const path = require("node:path");
 const { once } = require("node:events");
-require("dotenv").config({ path: path.join(__dirname, "..", ".env") });
+const { connectTestDB, cleanupTestDB } = require("./helpers/testDb");
 
 const express = require("express");
 const cookieParser = require("cookie-parser");
@@ -87,7 +86,7 @@ async function run(name, expected, fn, { reset = false } = {}) {
 }
 
 async function setup() {
-  await mongoose.connect(process.env.MONGO_URI, { dbName: DB_NAME });
+  await connectTestDB(DB_NAME);
   const admin = await User.create({ name: "Admin", email: "admin@test.com", password: "temporary-password" });
   const member = await User.create({ name: "Member", email: "member@test.com", password: "temporary-password" });
   const member2 = await User.create({ name: "Member2", email: "member2@test.com", password: "temporary-password" });
@@ -138,10 +137,7 @@ async function teardown() {
     server.closeAllConnections?.();
     await new Promise((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
   }
-  if (mongoose.connection.readyState !== 0) {
-    await mongoose.connection.dropDatabase();
-    await mongoose.disconnect();
-  }
+  await cleanupTestDB();
 }
 
 async function main() {

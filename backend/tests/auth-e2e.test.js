@@ -1,7 +1,7 @@
 "use strict";
 
 const { once } = require("node:events");
-const mongoose = require("mongoose");
+const { connectTestDB, cleanupTestDB } = require("./helpers/testDb");
 
 const app = require("../server");
 const {
@@ -153,7 +153,7 @@ async function run(name, fn) {
 }
 
 async function setup() {
-  await mongoose.connect(process.env.MONGO_URI, { dbName: DB_NAME });
+  await connectTestDB(DB_NAME);
   server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
   baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -167,10 +167,7 @@ async function teardown() {
     });
   }
 
-  if (mongoose.connection.readyState !== 0) {
-    await mongoose.connection.dropDatabase();
-    await mongoose.disconnect();
-  }
+  await cleanupTestDB();
 }
 
 async function main() {

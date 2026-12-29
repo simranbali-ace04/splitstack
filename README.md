@@ -158,16 +158,39 @@ Content-Type: application/json
 
 ```http
 HTTP/1.1 200 OK
-Set-Cookie: token=<jwt>; HttpOnly; SameSite=Lax; Path=/; Max-Age=3600
+Set-Cookie: token=<jwt>; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800
 
 { "message": "Login successful" }
 ```
 
 ---
 
+## Environment Configuration
+
+SplitStack selects the MongoDB connection from `NODE_ENV`. When `NODE_ENV` is unset or blank, it defaults to `development`.
+
+| Variable | Purpose |
+|---|---|
+| `PORT` | Port the server listens on (default `8000`) |
+| `NODE_ENV` | `development` (default), `test`, or `production` |
+| `JWT_SECRET` | Secret used to sign sessions. Keep it private |
+| `MONGO_DEV_URI` | Local MongoDB URI for development |
+| `MONGO_TEST_URI` | Local MongoDB URI for automated tests |
+| `MONGO_PROD_URI` | MongoDB Atlas URI for production |
+
+Database safety rules are enforced in `backend/config/db.js`:
+
+- **Development and tests:** `MONGO_DEV_URI` and `MONGO_TEST_URI` must use `mongodb://` and point only to a loopback host (`localhost`, `127.0.0.1`, or `::1`). Remote hosts and `mongodb+srv://` are rejected, so tests can never connect to Atlas.
+- **Production:** `MONGO_PROD_URI` is required. There is no fallback to development or local MongoDB.
+- **Startup:** the server connects to MongoDB successfully before it starts listening. Configuration or connection failures exit with a sanitized error message that never includes the URI or credentials.
+
+Copy [`backend/.env.example`](backend/.env.example) to `backend/.env` for local setup and replace the placeholders. Never commit `.env` or real credentials.
+
+---
+
 ## Run Locally
 
-**Prerequisites:** Node.js 18+ and MongoDB (local, or an Atlas connection string).
+**Prerequisites:** Node.js 18+ and a local MongoDB server running for development and tests.
 
 ```bash
 git clone https://github.com/simranbali-ace04/splitstack.git
@@ -175,13 +198,14 @@ cd splitstack/backend
 npm install
 ```
 
-Create `backend/.env`:
+Create `backend/.env` with local values:
 
 ```env
 PORT=8000
-MONGO_URI=mongodb://localhost:27017/splitstack
-JWT_SECRET=replace_with_a_long_random_string
 NODE_ENV=development
+JWT_SECRET=replace_with_a_long_random_string
+MONGO_DEV_URI=mongodb://127.0.0.1:27017/splitstack
+MONGO_TEST_URI=mongodb://127.0.0.1:27017/splitstack_test
 ```
 
 Start the API:
@@ -192,12 +216,27 @@ node server.js
 
 The API runs at `http://localhost:8000`. Import the collection from [`backend/postman`](backend/postman) to try every endpoint. Register and sign in first, and Postman will send the session cookie automatically.
 
-| Variable | Purpose |
-|---|---|
-| `PORT` | Port the server listens on (default `8000`) |
-| `MONGO_URI` | MongoDB connection string |
-| `JWT_SECRET` | Secret used to sign sessions. Keep it private |
-| `NODE_ENV` | Set to `production` to enable secure cookies |
+### Automated Tests
+
+The database-backed tests read `MONGO_TEST_URI`, use a unique timestamped database name per suite, and drop that database in teardown. Ensure local MongoDB is running and `MONGO_TEST_URI` points to a loopback host, then run a suite from `backend/`, for example:
+
+```bash
+node tests/auth-e2e.test.js
+```
+
+Tests refuse to run against any non-loopback MongoDB host.
+
+### Production Deployment
+
+Set these variables in your deployment environment or secret manager:
+
+```env
+NODE_ENV=production
+JWT_SECRET=<long-random-production-secret>
+MONGO_PROD_URI=mongodb+srv://<username>:<password>@<cluster-host>/splitstack?retryWrites=true&w=majority
+```
+
+Use a dedicated least-privilege Atlas database user, restrict Atlas network access to your deployment's egress IPs, and keep the connection string out of Git. `MONGO_PROD_URI` is required when `NODE_ENV=production`; startup fails closed if it is missing. Production also enables secure cookies and HSTS.
 
 ---
 

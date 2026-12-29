@@ -50,13 +50,22 @@ app.use((err, req, res, next) => {
 });
 
 if (require.main === module) {
-  connectDB(process.env.MONGO_URI)
-    .then(() => console.log("Connected to MongoDb"))
-    .catch((err) => console.log("Error while connecting to MongoDb", err));
-
-  app.listen(PORT, () => {
-    console.log(`Server started at PORT ${PORT}`);
-  });
+  (async () => {
+    try {
+      await connectDB();
+      console.log("Connected to MongoDB");
+      app.listen(PORT, () => {
+        console.log(`Server started at PORT ${PORT}`);
+      });
+    } catch (error) {
+      const message =
+        error && typeof error.message === "string"
+          ? error.message
+          : "Database connection failed";
+      console.error(`Failed to start server: ${message}`);
+      process.exit(1);
+    }
+  })();
 }
 
 module.exports = app;

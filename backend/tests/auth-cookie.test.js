@@ -1,13 +1,11 @@
 "use strict";
 
-const path = require("node:path");
 const { once } = require("node:events");
-require("dotenv").config({ path: path.join(__dirname, "..", ".env") });
+const { connectTestDB, cleanupTestDB } = require("./helpers/testDb");
 
 const express = require("express");
 const cookieParser = require("cookie-parser");
 const jwt = require("jsonwebtoken");
-const mongoose = require("mongoose");
 const bcrypt = require("bcrypt");
 
 const User = require("../models/user.model");
@@ -125,7 +123,7 @@ async function setup() {
     `session duration expected 604800000ms, got ${AUTH_SESSION_DURATION_MS}`
   );
 
-  await mongoose.connect(process.env.MONGO_URI, { dbName: DB_NAME });
+  await connectTestDB(DB_NAME);
   const hashedPassword = await bcrypt.hash("cookie-test-password", 10);
   user = await User.create({
     name: "Cookie Test",
@@ -157,10 +155,7 @@ async function teardown() {
     });
   }
 
-  if (mongoose.connection.readyState !== 0) {
-    await mongoose.connection.dropDatabase();
-    await mongoose.disconnect();
-  }
+  await cleanupTestDB();
 }
 
 async function main() {
