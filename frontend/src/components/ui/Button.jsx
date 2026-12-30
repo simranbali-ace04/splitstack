@@ -20,6 +20,19 @@ const sizes = {
   lg: "h-12 gap-2 px-6 text-sm",
 };
 
+export function getButtonClasses({
+  variant = "primary",
+  size = "md",
+  className,
+} = {}) {
+  return cn(
+    "focus-ring inline-flex items-center justify-center rounded-[2px] border font-semibold tracking-[0.01em] transition-colors",
+    variants[variant] ?? variants.primary,
+    sizes[size] ?? sizes.md,
+    className,
+  );
+}
+
 function Button({
   variant = "primary",
   size = "md",
@@ -39,10 +52,8 @@ function Button({
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={cn(
-        "focus-ring inline-flex items-center justify-center rounded-[2px] border font-semibold tracking-[0.01em] transition-colors disabled:pointer-events-none disabled:opacity-45",
-        variants[variant],
-        sizes[size],
-        className,
+        getButtonClasses({ variant, size, className }),
+        "disabled:pointer-events-none disabled:opacity-45",
       )}
       {...props}
     >
