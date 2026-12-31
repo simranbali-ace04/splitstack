@@ -21,6 +21,20 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+function assertCookieCleared(setCookies) {
+  const cleared = (setCookies || []).find((header) =>
+    header.startsWith("token="),
+  );
+  assert(cleared, "401 response did not clear the stale token cookie");
+  assert(cleared.startsWith("token=;"), "token cookie value was not emptied");
+  const expiresMatch = /expires=([^;]+)/i.exec(cleared);
+  assert(expiresMatch, "cleared token cookie missing Expires attribute");
+  assert(
+    new Date(expiresMatch[1]).getTime() <= Date.now(),
+    "cleared token cookie does not expire in the past",
+  );
+}
+
 async function request(method, urlPath, { body, cookie } = {}) {
   const headers = {};
   if (body !== undefined) {
@@ -90,6 +104,18 @@ async function main() {
     );
   });
 
+  await run("GET /api/auth/me rejects a stale invalid cookie and clears it", async () => {
+    const res = await request("GET", "/api/auth/me", {
+      cookie: "token=stale.invalid.token",
+    });
+    assert(res.status === 401, `expected 401, got ${res.status}`);
+    assert(
+      res.body && res.body.message === "Invalid token",
+      "unexpected invalid-cookie response",
+    );
+    assertCookieCleared(res.setCookies);
+  });
+
   await run("Register and log in a test user", async () => {
     const register = await request("POST", "/api/auth/register", {
       body: {
@@ -143,6 +169,7 @@ async function main() {
       res.body && res.body.message === "User not found",
       "unexpected deleted-user response"
     );
+    assertCookieCleared(res.setCookies);
   });
 }
 

@@ -4,7 +4,7 @@ import AuthLoadingScreen from "./AuthLoadingScreen.jsx";
 import SessionErrorScreen from "./SessionErrorScreen.jsx";
 
 function ProtectedRoute({ children }) {
-  const { authStatus } = useAuth();
+  const { authStatus, user } = useAuth();
   const location = useLocation();
 
   if (authStatus === "loading") {
@@ -19,7 +19,7 @@ function ProtectedRoute({ children }) {
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
-  return children ?? <Outlet />;
+  return children ?? <Outlet key={user?._id || "authenticated"} />;
 }
 
 export default ProtectedRoute;

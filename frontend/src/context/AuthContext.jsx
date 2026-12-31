@@ -20,6 +20,7 @@ export function AuthProvider({ children }) {
 
   const restoreSession = useCallback(async () => {
     const requestId = ++sessionRequestId.current;
+    setUser(null);
     setSessionError("");
     setAuthStatus("loading");
 
@@ -38,7 +39,7 @@ export function AuthProvider({ children }) {
     } catch (error) {
       if (requestId !== sessionRequestId.current) return;
 
-      if (isUnauthorizedError(error)) {
+      if (isUnauthorizedError(error) || error?.status === 401) {
         setUser(null);
         setSessionError("");
         setAuthStatus("unauthenticated");
@@ -58,6 +59,7 @@ export function AuthProvider({ children }) {
   }, [restoreSession]);
 
   const login = useCallback(async (credentials) => {
+    sessionRequestId.current += 1;
     await authService.loginUser(credentials);
     const response = await authService.getCurrentUser();
 
@@ -76,6 +78,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(async () => {
+    sessionRequestId.current += 1;
     await authService.logoutUser();
     setUser(null);
     setSessionError("");

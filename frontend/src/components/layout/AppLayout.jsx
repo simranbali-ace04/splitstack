@@ -99,7 +99,7 @@ function AppLayout() {
 
           <div className="ml-auto flex items-center gap-2 sm:gap-3">
             <ButtonLink
-              to="/groups/new"
+              to="/groups?new=1"
               size="sm"
               leftIcon={<Plus className="size-3.5" aria-hidden="true" />}
               className="hidden sm:inline-flex"

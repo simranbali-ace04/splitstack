@@ -79,6 +79,7 @@ export async function apiRequest(
     response = await fetch(`${API_BASE_URL}${normalizedPath}`, {
       method,
       credentials: "include",
+      cache: "no-store",
       headers: requestHeaders,
       body: requestBody,
       signal,

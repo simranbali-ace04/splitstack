@@ -1,13 +1,9 @@
 import { useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import {
-  Activity,
-  ArrowLeftRight,
   LayoutDashboard,
   LoaderCircle,
   LogOut,
-  ReceiptText,
-  UserRound,
   Users,
   X,
 } from "lucide-react";
@@ -20,10 +16,6 @@ import Avatar from "../ui/Avatar.jsx";
 const NAV_ITEMS = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, end: true },
   { to: "/groups", label: "Groups", icon: Users },
-  { to: "/expenses", label: "Expenses", icon: ReceiptText },
-  { to: "/settlements", label: "Settlements", icon: ArrowLeftRight },
-  { to: "/activity", label: "Activity", icon: Activity },
-  { to: "/profile", label: "Profile", icon: UserRound },
 ];
 
 export function SidebarContent({ onNavigate, onClose, closeButtonRef }) {

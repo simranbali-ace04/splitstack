@@ -8,6 +8,7 @@ const cookieParser = require("cookie-parser");
 const connectDB = require("./config/db");
 const authRoutes = require("./routes/auth.routes");
 const groupRoutes = require("./routes/group.routes");
+const userRoutes = require("./routes/user.routes");
 const {logResReq} = require("./middlewares/expense.middleware");
 const { verifyToken } = require("./middlewares/auth.middleware");
 
@@ -24,8 +25,14 @@ app.use(express.urlencoded({ extended: false }));
 app.use(express.json());
 app.use(cookieParser());
 
+app.use("/api", (req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
+
 app.use("/api/auth", authRoutes );
 app.use("/api/groups", verifyToken, groupRoutes);
+app.use("/api/users", verifyToken, userRoutes);
 
 app.use((req, res) => {
   return res.status(404).json({ message: "Not found" });

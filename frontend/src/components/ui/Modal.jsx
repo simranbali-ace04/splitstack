@@ -39,6 +39,8 @@ function Modal({
     }
 
     function handleKeyDown(event) {
+      if (event.defaultPrevented) return;
+
       if (event.key === "Escape") {
         event.preventDefault();
         onClose?.();
