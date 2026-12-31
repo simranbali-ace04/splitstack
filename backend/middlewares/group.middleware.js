@@ -30,8 +30,12 @@ const verifyAdmin = (req, res, next) => {
   const currentMember = req.group.members.find(
     (member) => member.user.toString() === req.user.id.toString()
   );
+  const isCreator =
+    req.group.createdBy &&
+    req.group.createdBy.toString() === req.user.id.toString();
+  const isAdmin = currentMember?.role === "admin" || isCreator;
 
-  if (currentMember.role !== "admin") {
+  if (!isAdmin) {
     return res.status(403).json({
       message: "Only admins can perform this action",
     });

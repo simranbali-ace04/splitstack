@@ -93,6 +93,69 @@ export function useGroupDetails(groupId) {
     });
   }, [groupId]);
 
+  const applyGroupUpdate = useCallback(
+    (updatedGroup, { refreshBalances = false } = {}) => {
+      if (!updatedGroup?._id) return;
+      const expectedRequestId = requestId.current;
+
+      setState((current) => {
+        if (
+          !current.group ||
+          String(current.group._id) !== String(updatedGroup._id)
+        ) {
+          return current;
+        }
+        return { ...current, group: updatedGroup };
+      });
+
+      if (!refreshBalances) return;
+
+      getGroupBalances(groupId)
+        .then((response) => {
+          if (
+            expectedRequestId !== requestId.current ||
+            !response ||
+            !Array.isArray(response.balances)
+          ) {
+            return;
+          }
+          setState((current) => {
+            if (
+              !current.group ||
+              String(current.group._id) !== String(groupId)
+            ) {
+              return current;
+            }
+            return {
+              ...current,
+              balances: response,
+              sectionErrors: { ...current.sectionErrors, balances: "" },
+            };
+          });
+        })
+        .catch((error) => {
+          if (expectedRequestId !== requestId.current) return;
+          setState((current) => {
+            if (
+              !current.group ||
+              String(current.group._id) !== String(groupId)
+            ) {
+              return current;
+            }
+            return {
+              ...current,
+              sectionErrors: {
+                ...current.sectionErrors,
+                balances:
+                  error?.message || "Unable to refresh group balances.",
+              },
+            };
+          });
+        });
+    },
+    [groupId],
+  );
+
   useEffect(() => {
     loadGroupDetails();
 
@@ -104,5 +167,6 @@ export function useGroupDetails(groupId) {
   return {
     ...state,
     retry: loadGroupDetails,
+    applyGroupUpdate,
   };
 }

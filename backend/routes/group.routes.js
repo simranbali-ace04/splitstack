@@ -4,6 +4,7 @@ const {
   handleCreateGroup,
   handleGetGroups,
   handleGetGroupById,
+  handleUpdateGroup,
   handleAddGroupMembers,
   handleGetGroupBalances,
   handleGetGroupSettlements,
@@ -19,6 +20,12 @@ Router.get("/", handleGetGroups);
 Router.get("/:groupid", verifyGroupMember, handleGetGroupById);
 Router.get("/:groupid/balances", verifyGroupMember, handleGetGroupBalances);
 Router.get("/:groupid/settlements", verifyGroupMember, handleGetGroupSettlements);
+Router.patch(
+  "/:groupid",
+  verifyGroupMember,
+  verifyAdmin,
+  handleUpdateGroup,
+);
 Router.patch(
   "/:groupid/members",
   verifyGroupMember,

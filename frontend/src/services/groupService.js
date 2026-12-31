@@ -15,6 +15,20 @@ export function createGroup({ name, members }) {
   });
 }
 
+export function updateGroupName(groupId, { name }) {
+  return apiRequest(`/groups/${encodeURIComponent(groupId)}`, {
+    method: "PATCH",
+    body: { name },
+  });
+}
+
+export function addGroupMembers(groupId, members) {
+  return apiRequest(`/groups/${encodeURIComponent(groupId)}/members`, {
+    method: "PATCH",
+    body: { members },
+  });
+}
+
 export function getGroupBalances(groupId) {
   return apiRequest(`/groups/${encodeURIComponent(groupId)}/balances`);
 }

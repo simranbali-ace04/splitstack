@@ -15,8 +15,18 @@ import Input from "../ui/Input.jsx";
 
 const MIN_QUERY_LENGTH = 2;
 const SEARCH_DEBOUNCE_MS = 300;
+const DEFAULT_HELP_TEXT =
+  "Search by name or email. Email addresses stay private. You will be added automatically as the group admin.";
 
-function MemberPicker({ selectedMembers = [], onChange, disabled = false }) {
+function MemberPicker({
+  selectedMembers = [],
+  onChange,
+  disabled = false,
+  excludedMemberIds = [],
+  label = "Members",
+  optional = true,
+  helpText = DEFAULT_HELP_TEXT,
+}) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [status, setStatus] = useState("idle");
@@ -34,6 +44,8 @@ function MemberPicker({ selectedMembers = [], onChange, disabled = false }) {
     () => new Set(selectedMembers.map((member) => String(member._id))),
     [selectedMembers],
   );
+  const excludedKey = excludedMemberIds.map((id) => String(id)).join("|");
+  const excludedIds = new Set(excludedMemberIds.map((id) => String(id)));
 
   useEffect(() => {
     if (!canSearch || disabled) {
@@ -66,7 +78,10 @@ function MemberPicker({ selectedMembers = [], onChange, disabled = false }) {
         }
 
         const users = response.users
-          .filter((user) => user && user._id)
+          .filter(
+            (user) =>
+              user && user._id && !excludedIds.has(String(user._id)),
+          )
           .map((user) => ({
             _id: String(user._id),
             name:
@@ -92,11 +107,12 @@ function MemberPicker({ selectedMembers = [], onChange, disabled = false }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [canSearch, disabled, normalizedQuery, retryCount]);
+  }, [canSearch, disabled, excludedKey, normalizedQuery, retryCount]);
 
   function toggleMember(user) {
     if (disabled) return;
     const userId = String(user._id);
+    if (excludedIds.has(userId)) return;
 
     if (selectedIds.has(userId)) {
       onChange(
@@ -169,10 +185,15 @@ function MemberPicker({ selectedMembers = [], onChange, disabled = false }) {
           id={sectionLabelId}
           className="text-[11px] font-bold uppercase tracking-[0.1em] text-ink"
         >
-          Members{" "}
-          <span className="font-medium normal-case tracking-normal text-muted">
-            (optional)
-          </span>
+          {label}
+          {optional ? (
+            <>
+              {" "}
+              <span className="font-medium normal-case tracking-normal text-muted">
+                (optional)
+              </span>
+            </>
+          ) : null}
         </p>
         {selectedMembers.length > 0 ? (
           <span className="financial text-[10px] uppercase tracking-[0.08em] text-muted">
@@ -336,8 +357,7 @@ function MemberPicker({ selectedMembers = [], onChange, disabled = false }) {
       ) : null}
 
       <p id={helpId} className="text-xs leading-5 text-muted">
-        Search by name or email. Email addresses stay private. You will be
-        added automatically as the group admin.
+        {helpText}
       </p>
     </div>
   );

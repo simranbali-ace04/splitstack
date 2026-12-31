@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -6,9 +6,11 @@ import {
   ReceiptText,
   RefreshCw,
   Scale,
+  Settings,
   Users,
 } from "lucide-react";
 import GroupDetailsSkeleton from "../components/groups/GroupDetailsSkeleton.jsx";
+import ManageGroupModal from "../components/groups/ManageGroupModal.jsx";
 import Alert from "../components/ui/Alert.jsx";
 import Avatar from "../components/ui/Avatar.jsx";
 import Badge from "../components/ui/Badge.jsx";
@@ -393,7 +395,9 @@ function GroupDetailsPage() {
     sectionErrors,
     fatalError,
     retry,
+    applyGroupUpdate,
   } = useGroupDetails(groupId);
+  const [isManageOpen, setIsManageOpen] = useState(false);
 
   const members = useMemo(
     () => (group ? getGroupMembers(group, balances) : []),
@@ -437,8 +441,17 @@ function GroupDetailsPage() {
     const currentMember = (group.members || []).find(
       (member) => getEntityId(member?.user) === currentUserId,
     );
-    return currentMember?.role || "";
+    return currentMember?.role === "admin" ? "admin" : "member";
   }, [group, user?._id]);
+
+  const isGroupAdmin = useMemo(() => {
+    const currentUserId = String(user?._id || "");
+    if (!currentUserId || !group) return false;
+    return (
+      currentUserRole === "admin" ||
+      getEntityId(group.createdBy) === currentUserId
+    );
+  }, [currentUserRole, group, user?._id]);
 
   if (status === "loading") {
     return <GroupDetailsSkeleton />;
@@ -517,16 +530,24 @@ function GroupDetailsPage() {
             </p>
           </div>
 
-          {currentUserRole ? (
-            <Badge
-              variant={currentUserRole === "admin" ? "coral" : "neutral"}
-              className="self-start sm:self-auto"
-            >
-              {currentUserRole === "admin"
-                ? "You are admin"
-                : "You are a member"}
-            </Badge>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {currentUserRole ? (
+              <Badge variant={isGroupAdmin ? "coral" : "neutral"}>
+                {isGroupAdmin ? "You are admin" : "You are a member"}
+              </Badge>
+            ) : null}
+            {isGroupAdmin ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setIsManageOpen(true)}
+                leftIcon={<Settings className="size-3.5" aria-hidden="true" />}
+              >
+                Manage group
+              </Button>
+            ) : null}
+          </div>
         </header>
       </div>
 
@@ -570,6 +591,17 @@ function GroupDetailsPage() {
           available yet.
         </p>
       </div>
+
+      {isGroupAdmin ? (
+        <ManageGroupModal
+          open={isManageOpen}
+          group={group}
+          members={members}
+          currentUserId={user?._id}
+          onClose={() => setIsManageOpen(false)}
+          onGroupUpdated={applyGroupUpdate}
+        />
+      ) : null}
     </div>
   );
 }

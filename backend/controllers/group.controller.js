@@ -5,6 +5,7 @@ const Expense = require("../models/expense.model");
 
 const toPaise = (amount) => Math.round(Number(amount) * 100);
 const toINR = (paise) => Number((paise / 100).toFixed(2));
+const MAX_GROUP_NAME_LENGTH = 100;
 
 async function computeGroupBalanceSummary(group) {
   const memberIds = group.members.map((member) => member.user.toString());
@@ -189,10 +190,36 @@ async function handleGetGroupById(req, res) {
   }
 }
 
+async function handleUpdateGroup(req, res) {
+  try {
+    const { name } = req.body || {};
+    if (typeof name !== "string" || !name.trim()) {
+      return res.status(400).json({ message: "Group name is required" });
+    }
+    const trimmedName = name.trim();
+    if (trimmedName.length > MAX_GROUP_NAME_LENGTH) {
+      return res.status(400).json({
+        message: `Group name must be ${MAX_GROUP_NAME_LENGTH} characters or fewer`,
+      });
+    }
+
+    const group = req.group;
+    group.name = trimmedName;
+    await group.save();
+    await group.populate("members.user", "name email");
+    return res
+      .status(200)
+      .json({ message: "Group updated successfully", group });
+  } catch (err) {
+    console.error("Error updating group", err);
+    return res.status(500).json({ message: "Error updating group" });
+  }
+}
+
 async function handleAddGroupMembers(req, res) {
   try {
     const group = req.group; // Access the group from the request object set by the verifyGroupMember middleware
-    const { members } = req.body;
+    const { members } = req.body || {};
     if (!Array.isArray(members) || members.length === 0) {
       // Validate that members is an array and not empty
       return res.status(400).json({
@@ -231,6 +258,7 @@ async function handleAddGroupMembers(req, res) {
     }));
     group.members.push(...newMembers);
     await group.save();
+    await group.populate("members.user", "name email");
     return res
       .status(200)
       .json({ message: "Members added successfully", group });
@@ -347,6 +375,7 @@ module.exports = {
   handleCreateGroup,
   handleGetGroups,
   handleGetGroupById,
+  handleUpdateGroup,
   handleAddGroupMembers,
   handleGetGroupBalances,
   handleGetGroupSettlements,
