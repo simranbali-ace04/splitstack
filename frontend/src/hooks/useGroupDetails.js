@@ -14,9 +14,11 @@ const initialState = {
 export function useGroupDetails(groupId) {
   const [state, setState] = useState(initialState);
   const requestId = useRef(0);
+  const balancesRequestId = useRef(0);
 
   const loadGroupDetails = useCallback(async () => {
     const currentRequestId = ++requestId.current;
+    balancesRequestId.current += 1;
     setState({ ...initialState, status: "loading" });
 
     if (!groupId) {
@@ -93,10 +95,64 @@ export function useGroupDetails(groupId) {
     });
   }, [groupId]);
 
+  const refreshBalances = useCallback(() => {
+    const detailsRequest = requestId.current;
+    const balanceRequest = ++balancesRequestId.current;
+
+    getGroupBalances(groupId)
+      .then((response) => {
+        if (
+          detailsRequest !== requestId.current ||
+          balanceRequest !== balancesRequestId.current ||
+          !response ||
+          !Array.isArray(response.balances)
+        ) {
+          return;
+        }
+
+        setState((current) => {
+          if (
+            !current.group ||
+            String(current.group._id) !== String(groupId)
+          ) {
+            return current;
+          }
+          return {
+            ...current,
+            balances: response,
+            sectionErrors: { ...current.sectionErrors, balances: "" },
+          };
+        });
+      })
+      .catch((error) => {
+        if (
+          detailsRequest !== requestId.current ||
+          balanceRequest !== balancesRequestId.current
+        ) {
+          return;
+        }
+        setState((current) => {
+          if (
+            !current.group ||
+            String(current.group._id) !== String(groupId)
+          ) {
+            return current;
+          }
+          return {
+            ...current,
+            sectionErrors: {
+              ...current.sectionErrors,
+              balances:
+                error?.message || "Unable to refresh group balances.",
+            },
+          };
+        });
+      });
+  }, [groupId]);
+
   const applyGroupUpdate = useCallback(
-    (updatedGroup, { refreshBalances = false } = {}) => {
+    (updatedGroup, { refreshBalances: shouldRefreshBalances = false } = {}) => {
       if (!updatedGroup?._id) return;
-      const expectedRequestId = requestId.current;
 
       setState((current) => {
         if (
@@ -108,52 +164,80 @@ export function useGroupDetails(groupId) {
         return { ...current, group: updatedGroup };
       });
 
-      if (!refreshBalances) return;
-
-      getGroupBalances(groupId)
-        .then((response) => {
-          if (
-            expectedRequestId !== requestId.current ||
-            !response ||
-            !Array.isArray(response.balances)
-          ) {
-            return;
-          }
-          setState((current) => {
-            if (
-              !current.group ||
-              String(current.group._id) !== String(groupId)
-            ) {
-              return current;
-            }
-            return {
-              ...current,
-              balances: response,
-              sectionErrors: { ...current.sectionErrors, balances: "" },
-            };
-          });
-        })
-        .catch((error) => {
-          if (expectedRequestId !== requestId.current) return;
-          setState((current) => {
-            if (
-              !current.group ||
-              String(current.group._id) !== String(groupId)
-            ) {
-              return current;
-            }
-            return {
-              ...current,
-              sectionErrors: {
-                ...current.sectionErrors,
-                balances:
-                  error?.message || "Unable to refresh group balances.",
-              },
-            };
-          });
-        });
+      if (shouldRefreshBalances) refreshBalances();
     },
-    [groupId],
+    [refreshBalances],
+  );
+
+  const applyExpenseCreated = useCallback(
+    (expense) => {
+      if (!expense?._id) return;
+
+      setState((current) => {
+        if (!current.group || String(current.group._id) !== String(groupId)) {
+          return current;
+        }
+        const exists = current.expenses.some(
+          (item) => String(item._id) === String(expense._id),
+        );
+        const expenses = exists
+          ? current.expenses.map((item) =>
+              String(item._id) === String(expense._id) ? expense : item,
+            )
+          : [expense, ...current.expenses];
+
+        return { ...current, expenses };
+      });
+
+      refreshBalances();
+    },
+    [groupId, refreshBalances],
+  );
+
+  const applyExpenseUpdated = useCallback(
+    (expense) => {
+      if (!expense?._id) return;
+
+      setState((current) => {
+        if (!current.group || String(current.group._id) !== String(groupId)) {
+          return current;
+        }
+        const exists = current.expenses.some(
+          (item) => String(item._id) === String(expense._id),
+        );
+        const expenses = exists
+          ? current.expenses.map((item) =>
+              String(item._id) === String(expense._id) ? expense : item,
+            )
+          : [expense, ...current.expenses];
+
+        return { ...current, expenses };
+      });
+
+      refreshBalances();
+    },
+    [groupId, refreshBalances],
+  );
+
+  const applyExpenseDeleted = useCallback(
+    (expenseId) => {
+      if (!expenseId) return;
+
+      setState((current) => {
+        if (!current.group || String(current.group._id) !== String(groupId)) {
+          return current;
+        }
+        return {
+          ...current,
+          expenses: current.expenses.filter(
+            (item) => String(item._id) !== String(expenseId),
+          ),
+        };
+      });
+
+      refreshBalances();
+    },
+    [groupId, refreshBalances],
   );
 
   useEffect(() => {
@@ -161,6 +245,7 @@ export function useGroupDetails(groupId) {
 
     return () => {
       requestId.current += 1;
+      balancesRequestId.current += 1;
     };
   }, [loadGroupDetails]);
 
@@ -168,5 +253,8 @@ export function useGroupDetails(groupId) {
     ...state,
     retry: loadGroupDetails,
     applyGroupUpdate,
+    applyExpenseCreated,
+    applyExpenseUpdated,
+    applyExpenseDeleted,
   };
 }

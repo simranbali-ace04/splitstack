@@ -38,7 +38,10 @@ async function verifyExpensePermission(req, res, next) {
     const currentMember = req.group.members.find(
       (member) => member.user.toString() === req.user.id.toString()
     );
-    const isAdmin = currentMember?.role === "admin";
+    const isGroupCreator =
+      req.group.createdBy &&
+      req.group.createdBy.toString() === req.user.id.toString();
+    const isAdmin = currentMember?.role === "admin" || isGroupCreator;
 
     if (!isCreator && !isAdmin) {
       return res.status(403).json({

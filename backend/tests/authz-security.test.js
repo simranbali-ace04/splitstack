@@ -142,6 +142,19 @@ async function setup() {
     createdBy: deleted._id,
     members: [{ user: deleted._id, role: "admin" }],
   });
+  const legacyCreator = await User.create({
+    name: "Legacy Creator",
+    email: "legacy.creator@test.com",
+    password: "temporary-password",
+  });
+  const legacyCreatorGroup = await Group.create({
+    name: "Legacy Creator Group",
+    createdBy: legacyCreator._id,
+    members: [
+      { user: legacyCreator._id, role: "member" },
+      { user: bob._id, role: "member" },
+    ],
+  });
 
   const expenseA = await Expense.create({
     description: "Alice Expense",
@@ -173,6 +186,18 @@ async function setup() {
     splitType: "equal",
     createdBy: carol._id,
   });
+  const legacyCreatorExpense = await Expense.create({
+    description: "Legacy Creator Expense",
+    amount: 50,
+    group: legacyCreatorGroup._id,
+    paidBy: bob._id,
+    splitAmong: [
+      { user: legacyCreator._id, share: 25 },
+      { user: bob._id, share: 25 },
+    ],
+    splitType: "equal",
+    createdBy: bob._id,
+  });
 
   await User.deleteOne({ _id: deleted._id });
 
@@ -186,9 +211,12 @@ async function setup() {
     groupB,
     groupC,
     deletedGroup,
+    legacyCreator,
+    legacyCreatorGroup,
     expenseA,
     expenseB,
     expenseC,
+    legacyCreatorExpense,
   };
 
   server = app.listen(0, "127.0.0.1");
@@ -548,6 +576,31 @@ async function main() {
         "non-admin modified another user's expense",
       );
       return { status: 403, body: { message: "member restrictions enforced" } };
+    },
+  );
+
+  await run(
+    "Group creator retains admin expense permissions even with a stored member role",
+    200,
+    async () => {
+      const res = await request(
+        "PATCH",
+        `/api/groups/${ctx.legacyCreatorGroup._id}/expenses/${ctx.legacyCreatorExpense._id}`,
+        {
+          user: ctx.legacyCreator,
+          body: { description: "Creator updated expense" },
+        },
+      );
+      assert(
+        res.status === 200,
+        `creator expense edit returned ${res.status}: ${JSON.stringify(res.body)}`,
+      );
+      const updated = await Expense.findById(ctx.legacyCreatorExpense._id).lean();
+      assert(
+        updated && updated.description === "Creator updated expense",
+        "group creator did not update the expense",
+      );
+      return res;
     },
   );
 

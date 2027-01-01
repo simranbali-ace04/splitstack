@@ -1,14 +1,16 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import {
   ArrowLeft,
   CloudOff,
-  ReceiptText,
   RefreshCw,
   Scale,
   Settings,
   Users,
 } from "lucide-react";
+import ExpenseDetailsModal from "../components/groups/ExpenseDetailsModal.jsx";
+import ExpenseFormModal from "../components/groups/ExpenseFormModal.jsx";
+import ExpensesPanel from "../components/groups/ExpensesPanel.jsx";
 import GroupDetailsSkeleton from "../components/groups/GroupDetailsSkeleton.jsx";
 import ManageGroupModal from "../components/groups/ManageGroupModal.jsx";
 import Alert from "../components/ui/Alert.jsx";
@@ -20,6 +22,7 @@ import ReceiptPanel from "../components/ui/ReceiptPanel.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useGroupDetails } from "../hooks/useGroupDetails.js";
 import { cn } from "../utils/cn.js";
+import { canModifyExpense } from "../utils/expenseUtils.js";
 import { formatINR } from "../utils/formatCurrency.js";
 import {
   buildUserDirectory,
@@ -252,137 +255,6 @@ function BalancesPanel({
   );
 }
 
-function ExpensesPanel({ expenses, directory, error, onRetry }) {
-  return (
-    <ReceiptPanel torn="bottom" className="p-5 sm:p-6 sm:pb-8">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="financial text-[10px] font-semibold uppercase tracking-[0.16em] text-coral">
-            Receipt line items
-          </p>
-          <h2 className="mt-0.5 text-lg font-extrabold tracking-tight text-ink">
-            Expenses
-          </h2>
-        </div>
-        {!error ? (
-          <Badge variant="neutral">
-            {expenses.length} {expenses.length === 1 ? "expense" : "expenses"}
-          </Badge>
-        ) : null}
-      </div>
-
-      <Divider variant="dashed" className="my-4" />
-
-      {error ? (
-        <SectionError message={error} onRetry={onRetry} />
-      ) : expenses.length === 0 ? (
-        <div className="flex flex-col items-center px-4 py-8 text-center">
-          <span
-            className="mb-4 inline-flex size-12 items-center justify-center rounded-full border border-line bg-paper text-muted"
-            aria-hidden="true"
-          >
-            <ReceiptText className="size-5" strokeWidth={1.75} />
-          </span>
-          <h3 className="text-base font-bold tracking-tight text-ink">
-            No expenses yet
-          </h3>
-          <p className="mt-1.5 max-w-xs text-sm leading-6 text-muted">
-            Expenses recorded for this group will appear here with the payer
-            and split details.
-          </p>
-        </div>
-      ) : (
-        <ul>
-          {expenses.map((expense) => {
-            const payer = resolveDirectoryUser(directory, expense.paidBy);
-            const splits = (Array.isArray(expense.splitAmong)
-              ? expense.splitAmong
-              : []
-            ).map((split, index) => {
-              const user = resolveDirectoryUser(directory, split?.user);
-              return {
-                key: `${user._id || "split"}-${index}`,
-                user,
-                share: Number(split?.share) || 0,
-              };
-            });
-
-            return (
-              <li
-                key={String(expense._id)}
-                className="border-b border-dashed border-line py-4 first:pt-0 last:border-b-0 last:pb-0"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h3 className="break-words text-sm font-bold text-ink">
-                      {expense.description || "Untitled expense"}
-                    </h3>
-                    <p className="mt-1 text-xs leading-5 text-muted">
-                      Paid by{" "}
-                      <span className="font-semibold text-ink">
-                        {getUserDisplayName(payer)}
-                      </span>
-                      {payer.isMissing && payer._id ? (
-                        <span className="financial ml-1 break-all text-[10px]">
-                          ({payer._id})
-                        </span>
-                      ) : null}
-                      {" · "}
-                      {formatDate(expense.createdAt)}
-                    </p>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p className="financial text-base font-bold tabular-nums text-ink">
-                      {formatINR(expense.amount)}
-                    </p>
-                    <Badge variant="neutral" size="sm" className="mt-1.5">
-                      {expense.splitType === "unequal"
-                        ? "Unequal split"
-                        : "Equal split"}
-                    </Badge>
-                  </div>
-                </div>
-
-                <div className="mt-3 rounded-[2px] border border-dashed border-line bg-paper px-3 py-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted">
-                    Split among
-                  </p>
-                  {splits.length === 0 ? (
-                    <p className="mt-1.5 text-xs text-muted">
-                      No split participants recorded.
-                    </p>
-                  ) : (
-                    <ul className="mt-1.5 space-y-1">
-                      {splits.map((split) => (
-                        <li
-                          key={split.key}
-                          className="flex items-start justify-between gap-3 text-xs"
-                        >
-                          <span className="min-w-0 break-words text-ink">
-                            {getUserDisplayName(split.user)}
-                            {split.user.isMissing && split.user._id ? (
-                              <span className="financial ml-1.5 break-all text-[10px] text-muted">
-                                ({split.user._id})
-                              </span>
-                            ) : null}
-                          </span>
-                          <span className="financial shrink-0 font-semibold tabular-nums text-ink">
-                            {formatINR(split.share)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </ReceiptPanel>
-  );
-}
-
 function GroupDetailsPage() {
   const { groupId } = useParams();
   const location = useLocation();
@@ -396,8 +268,13 @@ function GroupDetailsPage() {
     fatalError,
     retry,
     applyGroupUpdate,
+    applyExpenseCreated,
+    applyExpenseUpdated,
+    applyExpenseDeleted,
   } = useGroupDetails(groupId);
   const [isManageOpen, setIsManageOpen] = useState(false);
+  const [expenseDialog, setExpenseDialog] = useState(null);
+  const [expenseNotice, setExpenseNotice] = useState("");
 
   const members = useMemo(
     () => (group ? getGroupMembers(group, balances) : []),
@@ -452,6 +329,56 @@ function GroupDetailsPage() {
       getEntityId(group.createdBy) === currentUserId
     );
   }, [currentUserRole, group, user?._id]);
+
+  useEffect(() => {
+    if (!expenseNotice) return undefined;
+    const timer = setTimeout(() => setExpenseNotice(""), 5000);
+    return () => clearTimeout(timer);
+  }, [expenseNotice]);
+
+  const closeExpenseDialog = useCallback(() => setExpenseDialog(null), []);
+
+  const openCreateExpense = useCallback(
+    () => setExpenseDialog({ mode: "create" }),
+    [],
+  );
+
+  const openExpenseDetails = useCallback(
+    (expense) => setExpenseDialog({ mode: "details", expense }),
+    [],
+  );
+
+  const openEditExpense = useCallback(
+    (expense) => setExpenseDialog({ mode: "edit", expense }),
+    [],
+  );
+
+  const handleExpenseSaved = useCallback(
+    (expense, mode) => {
+      if (!expense?._id) return;
+      if (mode === "edit") {
+        applyExpenseUpdated(expense);
+      } else {
+        applyExpenseCreated(expense);
+      }
+      setExpenseDialog(null);
+      setExpenseNotice(
+        mode === "edit"
+          ? "Expense updated successfully."
+          : "Expense added successfully.",
+      );
+    },
+    [applyExpenseCreated, applyExpenseUpdated],
+  );
+
+  const handleExpenseDeleted = useCallback(
+    (expenseId) => {
+      applyExpenseDeleted(expenseId);
+      setExpenseDialog(null);
+      setExpenseNotice("Expense deleted successfully.");
+    },
+    [applyExpenseDeleted],
+  );
 
   if (status === "loading") {
     return <GroupDetailsSkeleton />;
@@ -557,6 +484,8 @@ function GroupDetailsPage() {
         </Alert>
       ) : null}
 
+      {expenseNotice ? <Alert variant="success">{expenseNotice}</Alert> : null}
+
       <div className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-start">
         <div className="min-w-0 space-y-5">
           <MembersPanel members={members} currentUserId={user?._id} />
@@ -576,6 +505,8 @@ function GroupDetailsPage() {
             directory={directory}
             error={sectionErrors.expenses}
             onRetry={retry}
+            onAddExpense={openCreateExpense}
+            onViewExpense={openExpenseDetails}
           />
         </div>
       </div>
@@ -587,8 +518,7 @@ function GroupDetailsPage() {
         />
         <p>
           Balances are calculated by SplitStack from recorded group expenses.
-          Expense creation, editing, deletion, and settlement payments are not
-          available yet.
+          Settlement payments are not available yet.
         </p>
       </div>
 
@@ -600,6 +530,43 @@ function GroupDetailsPage() {
           currentUserId={user?._id}
           onClose={() => setIsManageOpen(false)}
           onGroupUpdated={applyGroupUpdate}
+        />
+      ) : null}
+
+      {expenseDialog?.mode === "create" || expenseDialog?.mode === "edit" ? (
+        <ExpenseFormModal
+          key={
+            expenseDialog.mode === "edit"
+              ? `edit-${expenseDialog.expense._id}`
+              : "create-expense"
+          }
+          open
+          mode={expenseDialog.mode}
+          expense={
+            expenseDialog.mode === "edit" ? expenseDialog.expense : null
+          }
+          groupId={groupId}
+          members={members}
+          currentUserId={user?._id}
+          onClose={closeExpenseDialog}
+          onSaved={handleExpenseSaved}
+        />
+      ) : null}
+
+      {expenseDialog?.mode === "details" ? (
+        <ExpenseDetailsModal
+          key={`details-${expenseDialog.expense._id}`}
+          groupId={groupId}
+          expense={expenseDialog.expense}
+          directory={directory}
+          canModify={canModifyExpense(
+            expenseDialog.expense,
+            user?._id,
+            isGroupAdmin,
+          )}
+          onClose={closeExpenseDialog}
+          onEdit={openEditExpense}
+          onDeleted={handleExpenseDeleted}
         />
       ) : null}
     </div>
